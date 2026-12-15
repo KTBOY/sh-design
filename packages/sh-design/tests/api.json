@@ -1,0 +1,538 @@
+{
+  "exports": [
+    "LAZY_IMAGE_DEFAULT_ERROR_TEXT",
+    "ShLazyImage",
+    "ShSeamlessScroll",
+    "ShSkeleton",
+    "ShWaterfall",
+    "default",
+    "install",
+    "lazyImageEmits",
+    "lazyImageProps",
+    "makeInstaller",
+    "seamlessScrollEmits",
+    "seamlessScrollProps",
+    "skeletonProps",
+    "vSkeleton",
+    "version",
+    "waterfallAnimateDefaults",
+    "waterfallEmits",
+    "waterfallProps",
+    "withInstall"
+  ],
+  "components": {
+    "ShLazyImage": {
+      "props": {
+        "src": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": ""
+        },
+        "loader": {
+          "type": [
+            "Function"
+          ],
+          "required": false
+        },
+        "alt": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": ""
+        },
+        "fit": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": "cover"
+        },
+        "lazy": {
+          "type": [
+            "Boolean",
+            "String"
+          ],
+          "required": false,
+          "default": true
+        },
+        "rootMargin": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": "200px"
+        },
+        "pollInterval": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 0
+        },
+        "keepPreviousOnReload": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": false
+        },
+        "skeleton": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": true
+        },
+        "placeholderSrc": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": ""
+        },
+        "radius": {
+          "type": [
+            "String",
+            "Number"
+          ],
+          "required": false,
+          "default": 0
+        },
+        "width": {
+          "type": [
+            "String",
+            "Number"
+          ],
+          "required": false,
+          "default": ""
+        },
+        "height": {
+          "type": [
+            "String",
+            "Number"
+          ],
+          "required": false,
+          "default": ""
+        },
+        "errorText": {
+          "type": [
+            "String",
+            "Boolean"
+          ],
+          "required": false,
+          "default": "加载失败"
+        },
+        "errorSrc": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": ""
+        },
+        "showErrorImage": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": true
+        },
+        "preview": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": false
+        },
+        "previewSrcList": {
+          "type": [
+            "Array"
+          ],
+          "required": false,
+          "default": []
+        },
+        "previewInitialIndex": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 0
+        },
+        "previewZoomRate": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 1.2
+        },
+        "previewMinScale": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 0.2
+        },
+        "previewMaxScale": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 7
+        },
+        "previewCloseOnPressEscape": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": true
+        },
+        "previewHideOnClickModal": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": true
+        }
+      },
+      "emits": [
+        "close",
+        "error",
+        "load",
+        "switch"
+      ]
+    },
+    "ShSeamlessScroll": {
+      "props": {
+        "direction": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": "up"
+        },
+        "speed": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 40
+        },
+        "active": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": true
+        },
+        "hoverPause": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": true
+        },
+        "wheel": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": false
+        },
+        "force": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": false
+        },
+        "singleStep": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 0
+        },
+        "singleWait": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 1000
+        },
+        "delay": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 0
+        }
+      },
+      "emits": [
+        "loop"
+      ]
+    },
+    "ShSkeleton": {
+      "props": {
+        "loading": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": true
+        },
+        "rows": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 3
+        },
+        "rowWidth": {
+          "type": [
+            "String",
+            "Array"
+          ],
+          "required": false,
+          "default": ""
+        },
+        "title": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": true
+        },
+        "titleWidth": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": "38%"
+        },
+        "avatar": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": false
+        },
+        "avatarSize": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": "40px"
+        },
+        "round": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": false
+        },
+        "variant": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": ""
+        },
+        "height": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": ""
+        },
+        "count": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 1
+        },
+        "throttle": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 0
+        },
+        "animated": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": true
+        },
+        "tag": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": "div"
+        }
+      },
+      "emits": []
+    },
+    "ShWaterfall": {
+      "props": {
+        "items": {
+          "type": [
+            "Array"
+          ],
+          "required": false,
+          "default": []
+        },
+        "layout": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": "waterfall"
+        },
+        "cols": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 2
+        },
+        "gap": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 12
+        },
+        "srcKey": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": "src"
+        },
+        "itemKey": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": "id"
+        },
+        "widthKey": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": "width"
+        },
+        "heightKey": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": "height"
+        },
+        "ratios": {
+          "type": [
+            "Array"
+          ],
+          "required": false,
+          "default": [
+            0.75,
+            0.9,
+            1,
+            1.2,
+            1.35
+          ]
+        },
+        "gridRatio": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 1
+        },
+        "extraHeight": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 0
+        },
+        "scroller": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": "self"
+        },
+        "virtual": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": true
+        },
+        "animate": {
+          "type": [
+            "Boolean",
+            "Object"
+          ],
+          "required": false,
+          "default": true
+        },
+        "buffer": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 300
+        },
+        "threshold": {
+          "type": [
+            "Number"
+          ],
+          "required": false,
+          "default": 200
+        },
+        "loading": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": false
+        },
+        "finished": {
+          "type": [
+            "Boolean"
+          ],
+          "required": false,
+          "default": false
+        },
+        "radius": {
+          "type": [
+            "String",
+            "Number"
+          ],
+          "required": false,
+          "default": 8
+        },
+        "emptyText": {
+          "type": [
+            "String"
+          ],
+          "required": false,
+          "default": "暂无数据"
+        }
+      },
+      "emits": [
+        "item-click",
+        "load-more",
+        "scroll"
+      ]
+    }
+  }
+}

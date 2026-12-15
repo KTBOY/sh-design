@@ -1,6 +1,6 @@
 {
   "name": "sh-design",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "A functional & business-oriented Vue 3 component library",
   "keywords": [
     "vue",
@@ -32,6 +32,30 @@
       "import": "./dist/sh-design.js",
       "require": "./dist/sh-design.cjs"
     },
+    "./lazy-image": {
+      "types": "./dist/components/lazy-image/index.d.ts",
+      "import": "./dist/lazy-image.js",
+      "require": "./dist/lazy-image.cjs"
+    },
+    "./seamless-scroll": {
+      "types": "./dist/components/seamless-scroll/index.d.ts",
+      "import": "./dist/seamless-scroll.js",
+      "require": "./dist/seamless-scroll.cjs"
+    },
+    "./skeleton": {
+      "types": "./dist/components/skeleton/index.d.ts",
+      "import": "./dist/skeleton.js",
+      "require": "./dist/skeleton.cjs"
+    },
+    "./waterfall": {
+      "types": "./dist/components/waterfall/index.d.ts",
+      "import": "./dist/waterfall.js",
+      "require": "./dist/waterfall.cjs"
+    },
+    "./lazy-image/style.css": "./dist/lazy-image.css",
+    "./seamless-scroll/style.css": "./dist/seamless-scroll.css",
+    "./skeleton/style.css": "./dist/skeleton.css",
+    "./waterfall/style.css": "./dist/waterfall.css",
     "./dist/style.css": "./dist/style.css",
     "./style.css": "./dist/style.css",
     "./package.json": "./package.json"
@@ -44,7 +68,10 @@
     "**/*.css"
   ],
   "scripts": {
-    "build": "node ./scripts/sync-version.mjs && vite build",
+    "test": "node scripts/check-consumer.mjs && node tests/contract.mjs && node --test tests/runtime.mjs tests/image.mjs tests/waterfall.mjs && tsc --noEmit --module ESNext --moduleResolution bundler --strict --skipLibCheck --target ES2022 tests/consumer.ts",
+    "test:browser": "node tests/browser.mjs",
+    "test:perf": "node tests/perf.mjs",
+    "build": "node ./scripts/sync-version.mjs && vite build && node ./scripts/build-styles.mjs",
     "prepublishOnly": "npm run build",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
     "version": "node ./scripts/sync-version.mjs && git add src/version.ts"

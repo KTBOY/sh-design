@@ -4,12 +4,14 @@ import {
   nextTick,
   onActivated,
   onBeforeUnmount,
+  onDeactivated,
   onMounted,
   ref,
   watch
 } from 'vue'
 import { waterfallProps, waterfallEmits, waterfallAnimateDefaults } from './waterfall'
 import type { WaterfallItemData, WaterfallItemRect } from './waterfall'
+import { collectViewportRects, createCellHeight, layoutItems } from './layout'
 import { ShLazyImage } from '../../lazy-image'
 
 defineOptions({ name: 'ShWaterfall' })
@@ -34,8 +36,11 @@ let laidCount = 0
 const layoutVersion = ref(0)
 const totalHeight = ref(0)
 
-// load-more 触发锁：触发一次后上锁，数据变化 / loading 结束后再解锁
+// 自动续页需要数据进展、列表重置、重新接近底部或恢复可见。
 let armed = true
+let retryAvailable = false
+let active = false
+let lifecycle = 0
 
 // ---------- 入场动画状态 ----------
 // 动画不绑定在「节点挂载」上：虚拟列表在视口外 buffer 处就已创建节点，
@@ -76,58 +81,29 @@ const colWidth = computed(() => {
   return Math.max(0, Math.floor((viewWidth.value - props.gap * (n - 1)) / n))
 })
 
-/**
- * 布局前预计算卡片高度（防抖动核心）：
- * grid → 固定比例；waterfall → 真实宽高比 > 兜底比例池（按下标取模，前后一致）。
- * 高度一经确定不再改变，图片以 cover 填充，加载前后 0 回流。
- */
-function cellHeightOf(index: number, colW: number): number {
-  if (props.layout === 'grid') {
-    return Math.round(colW * props.gridRatio) + props.extraHeight
-  }
-  const item = props.items[index]
-  if (item && typeof item === 'object') {
-    const w = Number(item[props.widthKey])
-    const h = Number(item[props.heightKey])
-    if (w > 0 && h > 0) return Math.round((colW * h) / w) + props.extraHeight
-  }
-  const ratios = props.ratios.length ? props.ratios : [1]
-  return Math.round(colW * ratios[index % ratios.length]) + props.extraHeight
-}
+const layoutOptions = computed(() => ({
+  layout: props.layout,
+  gap: props.gap,
+  gridRatio: props.gridRatio,
+  extraHeight: props.extraHeight,
+  widthKey: props.widthKey,
+  heightKey: props.heightKey,
+  ratios: [...props.ratios]
+}))
 
 /** 增量布局：只为新增数据计算位置，已有卡片不动 */
 function appendLayout(from: number) {
-  const colW = colWidth.value
-  const n = Math.max(1, props.cols)
-  if (colW <= 0) {
-    laidCount = props.items.length
-    return
-  }
-  const step = colW + props.gap
-  for (let i = from; i < props.items.length; i++) {
-    const h = cellHeightOf(i, colW)
-    let col: number
-    let y: number
-    if (props.layout === 'grid') {
-      col = i % n
-      y = Math.floor(i / n) * (h + props.gap)
-    } else {
-      // 瀑布流：放入当前最矮列
-      col = 0
-      for (let c = 1; c < n; c++) {
-        if (colHeights[c] < colHeights[col]) col = c
-      }
-      y = colHeights[col]
-    }
-    buckets[col].push({ index: i, x: col * step, y, width: colW, height: h })
-    colHeights[col] = y + h + props.gap
-  }
-  laidCount = props.items.length
-  let max = 0
-  for (let c = 0; c < n; c++) max = Math.max(max, colHeights[c])
-  totalHeight.value = Math.max(0, max - props.gap)
+  const items = props.items
+  totalHeight.value = layoutItems(
+    items,
+    from,
+    layoutOptions.value,
+    colWidth.value,
+    buckets,
+    colHeights
+  )
+  laidCount = items.length
   layoutVersion.value++
-  syncEnter()
 }
 
 /** 全量重排（数据重置 / 列数、间距、容器宽度变化） */
@@ -135,44 +111,33 @@ function rebuild() {
   const n = Math.max(1, props.cols)
   buckets = Array.from({ length: n }, () => [])
   colHeights = new Array(n).fill(0)
-  laidCount = 0
-  totalHeight.value = 0
-  layoutVersion.value++
   appendLayout(0)
 }
 
-/** 虚拟列表：每列二分查找首个可视卡片，向后收集到缓冲区下缘为止 */
-const visibleRects = computed(() => {
+let viewportCache: WaterfallItemRect[] = []
+const viewportRects = computed(() => {
   void layoutVersion.value
-  // 关闭虚拟列表：一次性渲染全部卡片（布局/定位机制不变，仅不做视口裁剪）
-  if (!props.virtual) {
-    const all: WaterfallItemRect[] = []
-    for (const bucket of buckets) all.push(...bucket)
-    return all
-  }
   const start = scrollTop.value - props.buffer
   const end = scrollTop.value + viewHeight.value + props.buffer
-  const out: WaterfallItemRect[] = []
-  for (const bucket of buckets) {
-    let lo = 0
-    let hi = bucket.length - 1
-    let first = bucket.length
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1
-      if (bucket[mid].y + bucket[mid].height > start) {
-        first = mid
-        hi = mid - 1
-      } else {
-        lo = mid + 1
-      }
-    }
-    for (let i = first; i < bucket.length; i++) {
-      const r = bucket[i]
-      if (r.y >= end) break
-      out.push(r)
-    }
-  }
-  return out
+  viewportCache = collectViewportRects(buckets, start, end, viewportCache)
+  return viewportCache
+})
+
+const visibleRects = computed(() => {
+  if (props.virtual) return viewportRects.value
+  void layoutVersion.value
+  return buckets.flat()
+})
+
+// 只订阅视口及缓冲区内卡片的有效高度。滚动进入新范围时也会核对布局。
+const visibleSizeChanged = computed(() => {
+  const options = layoutOptions.value
+  if (options.layout !== 'waterfall') return false
+  const rects = viewportRects.value
+  if (!rects.length) return false
+  const heightOf = createCellHeight(options, rects[0].width)
+  const items = props.items
+  return rects.some((rect) => heightOf(items[rect.index], rect.index) !== rect.height)
 })
 
 /**
@@ -182,7 +147,6 @@ const visibleRects = computed(() => {
  * 移出渲染范围的直接剔除 → 下次回看重新入场。
  */
 function syncEnter() {
-  const rects = visibleRects.value
   if (!animateOn.value) {
     if (enterMap.size) {
       enterMap = new Map()
@@ -199,7 +163,7 @@ function syncEnter() {
   const next = new Map<string | number, EnterState>()
   let batch = 0
   let dirty = false
-  for (const r of rects) {
+  for (const r of visibleRects.value) {
     const key = keyOf(r.index)
     const prev = enterMap.get(key)
     if (prev) {
@@ -271,41 +235,69 @@ function updateScrollState() {
     lastTop = top
   }
   scrollTop.value = top
-  syncEnter()
 }
 
 /**
  * 触发加载：force 来自底部哨兵（已判定进入视口），否则做几何兜底判断
  * （用于数据变化后「内容不足一屏」的自动续载）。
  */
-function maybeLoadMore(force = false) {
+function resetLoad() {
+  armed = true
+  retryAvailable = false
+}
+
+function remainingDistance() {
+  return totalHeight.value - (scrollTop.value + viewHeight.value)
+}
+
+function maybeLoadMore(force = false, allowRetry = false) {
   // 容器不可见（keep-alive 失活 / 祖先 display:none）时宽度归 0，几何判定失真：
   // 若照常消耗 armed 派发 load-more，父组件多半会忽略（如自身带失活守卫），
   // 而 loading / items 均不变 → armed 再也无法复位，恢复可见后触底永久失效。
   // 故不可见时直接跳过、保持 armed 原状，待重新可见（ResizeObserver / onActivated）再评估。
-  if (viewWidth.value <= 0) return
-  if (!armed || props.loading || props.finished) return
-  if (!force) {
-    const remain = totalHeight.value - (scrollTop.value + viewHeight.value)
-    if (remain >= props.threshold) return
-  }
+  if (!active || !container.value?.clientWidth || !viewWidth.value) return
+  if (props.loading || props.finished || (!armed && !(allowRetry && retryAvailable))) return
+  if (!force && remainingDistance() > props.threshold) return
   armed = false
+  retryAvailable = false
   emit('load-more')
 }
 
+let loadCheckQueued = false
+function queueLoadCheck() {
+  if (!active || loadCheckQueued) return
+  loadCheckQueued = true
+  const scheduledLifecycle = lifecycle
+  nextTick(() => {
+    if (lifecycle !== scheduledLifecycle) return
+    loadCheckQueued = false
+    updateScrollState()
+    maybeLoadMore()
+  })
+}
+
 // ---------- 滚动监听（驱动虚拟列表），rAF 节流一帧一算 ----------
-let rafId = 0
+let rafId: number | null = null
 function onScroll() {
-  if (rafId) return
-  rafId = requestAnimationFrame(() => {
-    rafId = 0
+  if (!active || rafId !== null) return
+  const frame = requestAnimationFrame(() => {
+    if (rafId !== frame) return
+    rafId = null
     updateScrollState()
     emit('scroll', { scrollTop: scrollTop.value })
     // 滚动即「用户正在接近底部」的信号，补一次非强制触底复查：
     // 覆盖哨兵一直停在视口内、IntersectionObserver 不再产生新交叉边的场景，
     // 让「滚到底」始终是一条可用的触发通道（armed + remain 双重去重，不会级联）
-    maybeLoadMore()
+    if (container.value?.clientWidth && remainingDistance() > props.threshold) resetLoad()
+    else maybeLoadMore()
   })
+  rafId = frame
+}
+
+function cancelScrollFrame() {
+  if (rafId === null) return
+  cancelAnimationFrame(rafId)
+  rafId = null
 }
 
 let scrollTarget: HTMLElement | Window | null = null
@@ -318,14 +310,12 @@ function bindScroll() {
     // capture 捕获任意祖先滚动容器的 scroll 事件（scroll 不冒泡）
     scrollTarget = window
     window.addEventListener('scroll', onScroll, { passive: true, capture: true })
-    window.addEventListener('resize', onScroll, { passive: true })
   }
 }
 function unbindScroll() {
   if (!scrollTarget) return
   if (scrollTarget === window) {
     window.removeEventListener('scroll', onScroll, { capture: true })
-    window.removeEventListener('resize', onScroll)
   } else {
     scrollTarget.removeEventListener('scroll', onScroll)
   }
@@ -337,20 +327,21 @@ let loadIo: IntersectionObserver | null = null
 function bindLoadObserver() {
   loadIo?.disconnect()
   loadIo = null
-  if (!sentinel.value) return
-  loadIo = new IntersectionObserver(
+  if (!sentinel.value || typeof IntersectionObserver !== 'function') return
+  const observer = new IntersectionObserver(
     (entries) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        updateScrollState()
-        maybeLoadMore(true)
-      }
+      if (loadIo !== observer || !container.value?.clientWidth) return
+      updateScrollState()
+      if (entries.some((e) => e.isIntersecting)) maybeLoadMore(true)
+      else if (remainingDistance() > props.threshold) resetLoad()
     },
     {
       root: props.scroller === 'self' ? container.value : null,
       rootMargin: `0px 0px ${Math.max(0, props.threshold)}px 0px`
     }
   )
-  loadIo.observe(sentinel.value)
+  loadIo = observer
+  observer.observe(sentinel.value)
 }
 
 function srcOf(item: WaterfallItemData): string {
@@ -370,57 +361,67 @@ function onItemClick(index: number) {
   emit('item-click', { item: props.items[index], index })
 }
 
-// 数据变化：同一数组追加 → 增量布局；数组替换 / 变短 → 重建
-watch([() => props.items, () => props.items.length], ([list, len], [oldList]) => {
-  armed = true
-  if (list !== oldList || len < laidCount) {
-    // 数据整体替换（切分类等）视为全新列表，允许重新入场
-    enterSeen = new Set()
-    rebuild()
-  } else if (len > laidCount) appendLayout(laidCount)
-  nextTick(() => {
-    updateScrollState()
-    maybeLoadMore()
-  })
-})
-
-// 布局参数变化 → 全量重排
+// 读取同一轮最终输入：布局变化优先，稳定布局下才能直接复用列桶追加。
 watch(
   [
-    () => props.layout,
+    () => props.items,
+    () => props.items.length,
     () => props.cols,
-    () => props.gap,
-    () => props.gridRatio,
-    () => props.extraHeight,
-    () => props.ratios
+    layoutOptions,
+    visibleSizeChanged
   ],
-  () => {
-    rebuild()
-    nextTick(() => maybeLoadMore())
+  ([list, len, cols, options, sizeChanged], [oldList, oldLen, oldCols, oldOptions]) => {
+    const replaced = list !== oldList
+    if (replaced) enterSeen = new Set()
+    // 空页常用 items = [...items, ...page]，引用改变不等于取得进展。
+    const identity = (item: WaterfallItemData) =>
+      typeof item === 'string' ? item : (item?.[props.itemKey] ?? item?.[props.srcKey])
+    if (
+      len !== oldLen ||
+      (!armed &&
+        replaced &&
+        len > 0 &&
+        list.some((item, i) => identity(item) !== identity(oldList[i])))
+    )
+      resetLoad()
+    if (replaced || len < laidCount || cols !== oldCols || options !== oldOptions || sizeChanged)
+      rebuild()
+    else if (len > laidCount) appendLayout(laidCount)
+    else return
+    queueLoadCheck()
   }
 )
 
-// loading 结束 / finished 复位后解锁，并补一次检查（内容不足一屏时自动续载）
-watch([() => props.loading, () => props.finished], ([loading, finished]) => {
-  if (!loading && !finished) {
-    armed = true
-    nextTick(() => {
-      updateScrollState()
-      maybeLoadMore()
-    })
+// 无数据进展的加载结束只允许主动重试，避免短列表自动空转。
+watch(
+  [() => props.loading, () => props.finished],
+  ([loading, finished], [wasLoading, wasFinished]) => {
+    if (wasFinished && !finished) resetLoad()
+    if (loading || finished) return
+    if (wasLoading && !armed) retryAvailable = true
+    queueLoadCheck()
   }
-})
+)
 
 // 滚动模式切换 → 重新绑定监听与哨兵
 watch([() => props.scroller, () => props.threshold], () => {
+  if (!active) return
+  cancelScrollFrame()
   bindScroll()
   bindLoadObserver()
-  nextTick(updateScrollState)
+  queueLoadCheck()
 })
 
-// 动画开关变化 → 立即同步入场状态（关闭时清空 pending）
-// 只盯开关：animate 传内联对象时引用每渲染都变，盯字面值会白白重算
-watch(animateOn, syncEnter)
+// 同一轮布局、视口与开关变化只同步一次。关闭动画时不订阅滚动位置。
+watch(
+  [
+    () => (animateOn.value ? visibleRects.value : undefined),
+    () => (animateOn.value ? scrollTop.value : undefined),
+    () => (animateOn.value ? viewHeight.value : undefined),
+    () => (animateOn.value ? props.itemKey : undefined)
+  ],
+  syncEnter
+)
 
 function measure() {
   const el = container.value
@@ -432,50 +433,83 @@ function measure() {
 let ro: ResizeObserver | null = null
 let resizeTimer: ReturnType<typeof setTimeout> | undefined
 
-// keep-alive 恢复可见：立即重测 + 解锁 + 复查触底，不依赖 ResizeObserver 的 120ms 防抖，
-// 回到页面瞬间即可续载；非 keep-alive 场景该钩子永不触发，零副作用。
-onActivated(() => {
-  measure()
-  rebuild()
-  armed = true
-  nextTick(() => {
+function cancelResize() {
+  clearTimeout(resizeTimer)
+  resizeTimer = undefined
+}
+
+function onResize() {
+  const el = container.value
+  if (!active || !el) return
+  cancelResize()
+  if (!el.clientWidth) {
+    measure()
+    return
+  }
+  if (!viewWidth.value) {
+    measure()
+    rebuild()
+    resetLoad()
+    queueLoadCheck()
+  } else if (el.clientWidth !== viewWidth.value) {
+    const timer = setTimeout(() => {
+      if (resizeTimer !== timer) return
+      resizeTimer = undefined
+      const previousColWidth = colWidth.value
+      measure()
+      if (colWidth.value !== previousColWidth) rebuild()
+      queueLoadCheck()
+    }, 120)
+    resizeTimer = timer
+  } else {
     updateScrollState()
     maybeLoadMore()
-  })
-})
+  }
+}
 
-onMounted(() => {
+function onWindowResize() {
+  if (!ro) onResize()
+  if (props.scroller === 'window') onScroll()
+}
+
+function activate() {
+  if (active) return
+  active = true
   measure()
   rebuild()
+  resetLoad()
   bindScroll()
   bindLoadObserver()
-  nextTick(() => maybeLoadMore())
-  ro = new ResizeObserver(() => {
-    const el = container.value
-    if (!el) return
-    if (el.clientHeight !== viewHeight.value) updateScrollState()
-    if (el.clientWidth !== viewWidth.value) {
-      // 宽度变化才需要重排，防抖合并连续 resize
-      clearTimeout(resizeTimer)
-      resizeTimer = setTimeout(() => {
-        measure()
-        rebuild()
-        nextTick(() => maybeLoadMore())
-      }, 120)
-    }
-  })
-  ro.observe(container.value!)
-})
+  queueLoadCheck()
+  if (container.value && typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(() => {
+      if (ro === observer) onResize()
+    })
+    ro = observer
+    observer.observe(container.value)
+  }
+  window.addEventListener('resize', onWindowResize, { passive: true })
+}
 
-onBeforeUnmount(() => {
+function deactivate() {
+  if (!active) return
+  active = false
+  lifecycle++
+  loadCheckQueued = false
   ro?.disconnect()
   ro = null
   loadIo?.disconnect()
   loadIo = null
   unbindScroll()
-  if (rafId) cancelAnimationFrame(rafId)
-  clearTimeout(resizeTimer)
-})
+  window.removeEventListener('resize', onWindowResize)
+  cancelScrollFrame()
+  cancelResize()
+}
+
+onMounted(activate)
+onActivated(activate)
+onDeactivated(deactivate)
+onBeforeUnmount(deactivate)
 
 defineExpose({
   /** 手动全量重排 */
@@ -490,7 +524,7 @@ defineExpose({
   /** 主动检查是否需要触发 load-more */
   check: () => {
     updateScrollState()
-    maybeLoadMore()
+    maybeLoadMore(false, true)
   }
 })
 </script>

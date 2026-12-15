@@ -419,3 +419,9 @@ async function onLoadMore() {
 | `relayout()` | 手动全量重排 |
 | `scrollTo(top, smooth?)` | 滚动到指定位置（`self` 模式） |
 | `check()` | 主动检查是否需要触发 `load-more` |
+
+### 失败恢复与尺寸变化
+
+请求完成后请在 `finally` 中将 `loading` 恢复为 `false`。若没有新增数据，组件会暂停自动续载，避免在空页反复请求。确认没有下一页时设置 `finished`。需要重试时可在按钮上使用 `@click="waterfallRef?.check()"`，其中 `waterfallRef` 绑定组件的 `ref`。
+
+分页时向原响应式数组 `push` 可保留增量布局。可见项的响应式宽高变化会更新布局。批量修改屏幕外数据或非响应式对象后，请调用一次 `relayout()`。

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { observeIntersection } from '../../../utils/intersection'
 import { seamlessScrollProps, seamlessScrollEmits } from './seamless-scroll'
 
 defineOptions({ name: 'ShSeamlessScroll' })
@@ -19,12 +20,12 @@ const horizontal = computed(() => props.direction === 'left' || props.direction 
 // ---- Animation state. Deliberately NON-reactive: the rAF loop writes the
 // transform straight to the DOM node, so Vue never re-renders per frame.
 // This is the core perf difference vs. binding `:style` to a reactive ref. ----
-let raf = 0
-let lastTs = 0
+let raf: number | undefined
+let lastTs: number | undefined
 let progress = 0 // scrolled distance within [0, contentSize)
 let contentSize = 0 // size of one content copy along the scroll axis
-let viewportSize = 0
 let canScroll = false
+let mounted = false
 let hovered = false
 let inView = true
 let waiting = false // paused between steps (singleStep mode)
@@ -33,7 +34,7 @@ let loops = 0
 let waitTimer: ReturnType<typeof setTimeout> | undefined
 let delayTimer: ReturnType<typeof setTimeout> | undefined
 let ro: ResizeObserver | null = null
-let io: IntersectionObserver | null = null
+let stopObserving: (() => void) | undefined
 
 // Write the current progress to the DOM (GPU-composited transform).
 function apply() {
@@ -48,6 +49,7 @@ function apply() {
 
 function shouldRun() {
   return (
+    mounted &&
     started &&
     canScroll &&
     inView &&
@@ -59,14 +61,30 @@ function shouldRun() {
 }
 
 function schedule() {
-  if (raf || !shouldRun()) return
-  lastTs = 0
-  raf = requestAnimationFrame(tick)
+  if (raf !== undefined || !shouldRun()) return
+  const frame = requestAnimationFrame((time) => {
+    if (raf !== frame) return
+    raf = undefined
+    tick(time)
+  })
+  raf = frame
 }
 
 function stop() {
-  if (raf) cancelAnimationFrame(raf)
-  raf = 0
+  if (raf !== undefined) cancelAnimationFrame(raf)
+  raf = undefined
+  lastTs = undefined
+}
+
+function syncFrame() {
+  if (shouldRun()) schedule()
+  else stop()
+}
+
+function clearWait() {
+  clearTimeout(waitTimer)
+  waitTimer = undefined
+  waiting = false
 }
 
 function advance(delta: number) {
@@ -80,12 +98,14 @@ function advance(delta: number) {
 }
 
 function tick(ts: number) {
-  raf = 0
-  if (!shouldRun()) return
-  if (!lastTs) {
+  if (!shouldRun()) {
+    stop()
+    return
+  }
+  if (lastTs === undefined) {
     // First frame after (re)start: only take the timestamp, no jump.
     lastTs = ts
-    raf = requestAnimationFrame(tick)
+    schedule()
     return
   }
   // Time-based speed (px/s); clamp dt so background-tab gaps don't jump.
@@ -99,22 +119,24 @@ function tick(ts: number) {
     if (progress + delta >= stepEnd) {
       delta = stepEnd - progress
       advance(delta)
+      if (!mounted) return
       waiting = true
+      lastTs = undefined
       waitTimer = setTimeout(() => {
-        waiting = false
+        clearWait()
         schedule()
       }, props.singleWait)
       return
     }
   }
   advance(delta)
-  raf = requestAnimationFrame(tick)
+  schedule()
 }
 
 // Measure sizes; decide whether scrolling is needed and how many copies.
 function measure() {
-  if (!root.value || !content.value) return
-  viewportSize = horizontal.value ? root.value.clientWidth : root.value.clientHeight
+  if (!mounted || !root.value || !content.value) return
+  const viewportSize = horizontal.value ? root.value.clientWidth : root.value.clientHeight
   contentSize = horizontal.value ? content.value.offsetWidth : content.value.offsetHeight
   canScroll = contentSize > 0 && (props.force || contentSize > viewportSize)
   if (canScroll) {
@@ -125,6 +147,7 @@ function measure() {
   } else {
     copies.value = 0
     stop()
+    clearWait()
     progress = 0
     if (track.value) track.value.style.transform = ''
   }
@@ -153,67 +176,69 @@ function onWheelEvt(e: WheelEvent) {
   apply()
 }
 
-onMounted(() => {
-  measure()
+function syncWheel(enabled: boolean) {
+  if (enabled) root.value?.addEventListener('wheel', onWheelEvt, { passive: false })
+  else root.value?.removeEventListener('wheel', onWheelEvt)
+}
 
-  root.value?.addEventListener('wheel', onWheelEvt, { passive: false })
+onMounted(() => {
+  mounted = true
+  started = props.delay <= 0
+  measure()
+  if (props.wheel) syncWheel(true)
 
   // Re-measure on container/content size changes (data updates included).
   if (typeof ResizeObserver !== 'undefined') {
     ro = new ResizeObserver(() => measure())
     if (root.value) ro.observe(root.value)
     if (content.value) ro.observe(content.value)
+  } else {
+    window.addEventListener('resize', measure)
   }
 
   // Pause entirely while offscreen — zero work for lists below the fold.
-  if (typeof IntersectionObserver !== 'undefined' && root.value) {
-    io = new IntersectionObserver((entries) => {
-      inView = entries.some((e) => e.isIntersecting)
+  if (root.value) {
+    stopObserving = observeIntersection(root.value, (entries) => {
+      inView = entries[entries.length - 1].isIntersecting
       if (inView) schedule()
       else stop()
     })
-    io.observe(root.value)
   }
 
-  delayTimer = setTimeout(() => {
-    started = true
-    schedule()
-  }, props.delay)
+  if (!started) {
+    delayTimer = setTimeout(() => {
+      started = true
+      schedule()
+    }, props.delay)
+  }
 })
 
 onBeforeUnmount(() => {
+  mounted = false
   stop()
-  if (waitTimer) clearTimeout(waitTimer)
-  if (delayTimer) clearTimeout(delayTimer)
-  root.value?.removeEventListener('wheel', onWheelEvt)
+  clearWait()
+  clearTimeout(delayTimer)
+  syncWheel(false)
   ro?.disconnect()
-  io?.disconnect()
+  if (!ro) window.removeEventListener('resize', measure)
+  stopObserving?.()
+  stopObserving = undefined
 })
 
-watch(
-  () => props.active,
-  (val) => (val ? schedule() : stop())
-)
+watch([() => props.active, () => props.speed, () => props.hoverPause], syncFrame)
+watch(() => props.wheel, syncWheel)
 
 watch(
-  () => props.direction,
-  () => {
-    progress = 0
+  [() => props.direction, () => props.force],
+  ([direction], [previousDirection]) => {
+    if (direction !== previousDirection) {
+      progress = 0
+      stop()
+      clearWait()
+    }
     measure()
-  }
-)
-
-// `speed` is read live inside the rAF loop, but a change from 0 → >0 while
-// stopped needs a kick to restart the loop (schedule() no-ops if it shouldn't run).
-watch(
-  () => props.speed,
-  () => schedule()
-)
-
-// `force` feeds into `canScroll` / `copies`, so re-measure when it flips.
-watch(
-  () => props.force,
-  () => measure()
+  },
+  { flush: 'post' }
 )
 
 /** 回到起点并清零轮数 */

@@ -59,15 +59,21 @@ function readSize(el: Element, name: string) {
 
 /** 小字号单位与正文共享视觉行，换行后的片段仍保留为独立条。 */
 function mergeLines(rects: Box[]) {
+  if (rects.length < 2) return rects
   const lines: Box[] = []
+  let candidates: Box[] = []
   for (const rect of rects.sort((a, b) => a.top - b.top || a.left - b.left)) {
-    const line = lines.find((item) => {
+    // Later rects start at or below this one, so closed lines cannot match again.
+    candidates = candidates.filter((line) => line.top + line.height > rect.top)
+    const line = candidates.find((item) => {
       const overlap =
         Math.min(item.top + item.height, rect.top + rect.height) - Math.max(item.top, rect.top)
       return overlap > Math.min(item.height, rect.height) / 2
     })
     if (!line) {
-      lines.push({ ...rect })
+      const next = { ...rect }
+      lines.push(next)
+      candidates.push(next)
       continue
     }
     const right = Math.max(line.left + line.width, rect.left + rect.width)
@@ -175,6 +181,7 @@ export function createDeepSkeleton(host: HTMLElement) {
     const elements = new Set<Element>([host])
     const nextHidden = new Set<Element>()
     const styles = new Map<Element, CSSStyleDeclaration>([[host, hostStyle]])
+    const hostTheme = themeProperties.map((name) => hostStyle.getPropertyValue(name).trim())
     const range = doc.createRange()
 
     function styleOf(el: Element) {
@@ -188,10 +195,11 @@ export function createDeepSkeleton(host: HTMLElement) {
 
     /** @description 只传来源作用域与宿主不同的已解析 token，共同主题继续由 CSS 继承。 */
     function readTheme(style: CSSStyleDeclaration): string {
+      if (style === hostStyle) return ''
       return themeProperties
-        .map((name) => {
+        .map((name, index) => {
           const value = style.getPropertyValue(name).trim()
-          if (value === hostStyle.getPropertyValue(name).trim()) return ''
+          if (value === hostTheme[index]) return ''
           return `${name}:${value || 'initial'};`
         })
         .join('')
@@ -216,8 +224,14 @@ export function createDeepSkeleton(host: HTMLElement) {
         : undefined
     }
 
-    function newFlow(owner: Element, clip: Clip, grouped = false, shape = false): Flow {
-      const flow = { owner, clip, grouped, shape, theme: readTheme(styleOf(owner)), rects: [] }
+    function newFlow(
+      owner: Element,
+      clip: Clip,
+      theme: string,
+      grouped = false,
+      shape = false
+    ): Flow {
+      const flow = { owner, clip, grouped, shape, theme, rects: [] }
       flows.push(flow)
       return flow
     }
@@ -267,7 +281,7 @@ export function createDeepSkeleton(host: HTMLElement) {
             const visible = visibleBox(box, clip)
             if (visible) inherited.rects.push(visible)
           } else {
-            newFlow(el, parentClip, false, true).rects.push(box)
+            newFlow(el, parentClip, readTheme(style), false, true).rects.push(box)
           }
         }
         return
@@ -282,7 +296,7 @@ export function createDeepSkeleton(host: HTMLElement) {
           inherited.rects = []
         }
         if (el.hasAttribute(groupAttribute)) {
-          flow = newFlow(el, clip, true)
+          flow = newFlow(el, clip, theme, true)
         } else if (
           el === host ||
           (style.display !== 'contents' && !/^inline/.test(style.display)) ||
@@ -291,7 +305,7 @@ export function createDeepSkeleton(host: HTMLElement) {
           readSize(el, widthAttribute) !== undefined ||
           readSize(el, heightAttribute) !== undefined
         ) {
-          flow = newFlow(el, clip)
+          flow = newFlow(el, clip, theme)
         }
       }
       for (const child of el.childNodes) {
@@ -313,9 +327,10 @@ export function createDeepSkeleton(host: HTMLElement) {
       }
     }
 
-    if (width && height) walk(host, newFlow(host, viewport), viewport)
+    if (width && height) walk(host, newFlow(host, viewport, ''), viewport)
     const blocks: Block[] = []
     for (const flow of flows) {
+      if (!flow.rects.length) continue
       const style = styleOf(flow.owner)
       const hintedWidth = readSize(flow.owner, widthAttribute)
       const hintedHeight = readSize(flow.owner, heightAttribute)
@@ -414,5 +429,5 @@ export function createDeepSkeleton(host: HTMLElement) {
     else host.setAttribute('aria-busy', originalBusy)
   }
 
-  return { schedule, stop }
+  return { stop }
 }

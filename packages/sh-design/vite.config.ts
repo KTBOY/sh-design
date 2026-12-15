@@ -22,10 +22,16 @@ export default defineConfig({
     // Keep readable output; consumers do their own minification.
     minify: false,
     lib: {
-      entry: resolve(__dirname, 'src/index.ts'),
+      entry: {
+        'sh-design': resolve(__dirname, 'src/index.ts'),
+        'lazy-image': resolve(__dirname, 'src/components/lazy-image/index.ts'),
+        'seamless-scroll': resolve(__dirname, 'src/components/seamless-scroll/index.ts'),
+        skeleton: resolve(__dirname, 'src/components/skeleton/index.ts'),
+        waterfall: resolve(__dirname, 'src/components/waterfall/index.ts')
+      },
       name: 'ShDesign',
       formats: ['es', 'cjs'],
-      fileName: (format) => `sh-design.${format === 'es' ? 'js' : 'cjs'}`,
+      fileName: (format, entryName) => `${entryName}.${format === 'es' ? 'js' : 'cjs'}`,
       cssFileName: 'style'
     },
     rollupOptions: {

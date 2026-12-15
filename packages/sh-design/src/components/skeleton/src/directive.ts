@@ -50,7 +50,8 @@ function apply(
   }
 
   const options = typeof value === 'object' ? value : undefined
-  const mode: SkeletonMode = deep || options?.deep ? 'sh-skeleton-deep' : 'sh-skeleton-mask'
+  const canMeasure = (deep || options?.deep) && typeof ResizeObserver === 'function'
+  const mode: SkeletonMode = canMeasure ? 'sh-skeleton-deep' : 'sh-skeleton-mask'
   let state = states.get(el)
   if (state && state.mode !== mode) {
     clear(el)
@@ -66,7 +67,7 @@ function apply(
     }
     states.set(el, state)
   }
-  if (getComputedStyle(el).position === 'static' && (deep || options?.deep || !el.style.position)) {
+  if (getComputedStyle(el).position === 'static' && (canMeasure || !el.style.position)) {
     state.positioned = true
     el.style.setProperty('position', 'relative', mode === 'sh-skeleton-deep' ? 'important' : '')
   }
@@ -76,7 +77,6 @@ function apply(
   const staticClass = `${mode}--static`
   const isStatic = options?.animated === false
   if (el.classList.contains(staticClass) !== isStatic) el.classList.toggle(staticClass, isStatic)
-  state.deep?.schedule()
 }
 
 /**

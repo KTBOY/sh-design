@@ -1,0 +1,118 @@
+{
+  "360x800": {
+    "pageWidth": 360,
+    "loadedImage": {
+      "rect": [16, 16, 104, 100],
+      "styles": { "borderRadius": "8px", "overflow": "hidden" }
+    },
+    "imageContent": {
+      "rect": [16, 16, 104, 100],
+      "styles": { "objectFit": "cover", "opacity": "1" }
+    },
+    "loadingImage": {
+      "rect": [128, 16, 104, 100],
+      "styles": {
+        "backgroundImage": "linear-gradient(90deg, rgb(242, 243, 245) 25%, rgb(230, 232, 235) 37%, rgb(242, 243, 245) 63%)"
+      }
+    },
+    "failedImage": {
+      "rect": [240, 16, 104, 100],
+      "styles": { "backgroundColor": "rgb(243, 244, 246)" }
+    },
+    "errorText": {
+      "rect": [252, 77.8, 80, 30],
+      "styles": { "fontSize": "12px", "color": "rgb(107, 114, 128)" }
+    },
+    "skeleton": {
+      "rect": [16, 132, 328, 100],
+      "styles": { "display": "flex", "alignItems": "flex-start" }
+    },
+    "skeletonAvatar": {
+      "rect": [16, 132, 40, 40],
+      "styles": { "borderRadius": "50%", "animationName": "none" }
+    },
+    "skeletonFirstRow": {
+      "rect": [68, 160, 276, 16],
+      "styles": {
+        "borderRadius": "999px",
+        "backgroundImage": "linear-gradient(90deg, rgb(242, 243, 245) 25%, rgb(230, 232, 235) 37%, rgb(242, 243, 245) 63%)"
+      }
+    },
+    "skeletonLastRow": { "rect": [68, 216, 165.59, 16], "styles": { "borderRadius": "999px" } },
+    "seamlessScroll": { "rect": [16, 248, 328, 88], "styles": { "overflow": "hidden" } },
+    "seamlessTrack": {
+      "rect": [16, 248, 328, 320],
+      "styles": { "transform": "matrix(1, 0, 0, 1, 0, 0)" }
+    },
+    "waterfall": {
+      "rect": [16, 352, 328, 220],
+      "styles": { "overflowX": "hidden", "overflowY": "auto", "scrollbarGutter": "stable" }
+    },
+    "waterfallFirstTile": {
+      "rect": [16, 352, 150, 113],
+      "styles": { "position": "absolute", "transform": "matrix(1, 0, 0, 1, 0, 0)" }
+    },
+    "waterfallSecondTile": {
+      "rect": [178, 352, 150, 150],
+      "styles": { "position": "absolute", "transform": "matrix(1, 0, 0, 1, 162, 0)" }
+    }
+  },
+  "1280x800": {
+    "pageWidth": 1280,
+    "loadedImage": {
+      "rect": [16, 16, 200, 100],
+      "styles": { "borderRadius": "8px", "overflow": "hidden" }
+    },
+    "imageContent": {
+      "rect": [16, 16, 200, 100],
+      "styles": { "objectFit": "cover", "opacity": "1" }
+    },
+    "loadingImage": {
+      "rect": [224, 16, 200, 100],
+      "styles": {
+        "backgroundImage": "linear-gradient(90deg, rgb(242, 243, 245) 25%, rgb(230, 232, 235) 37%, rgb(242, 243, 245) 63%)"
+      }
+    },
+    "failedImage": {
+      "rect": [432, 16, 200, 100],
+      "styles": { "backgroundColor": "rgb(243, 244, 246)" }
+    },
+    "errorText": {
+      "rect": [487.84, 85.3, 88.3, 15],
+      "styles": { "fontSize": "12px", "color": "rgb(107, 114, 128)" }
+    },
+    "skeleton": {
+      "rect": [648, 16, 616, 100],
+      "styles": { "display": "flex", "alignItems": "flex-start" }
+    },
+    "skeletonAvatar": {
+      "rect": [648, 16, 40, 40],
+      "styles": { "borderRadius": "50%", "animationName": "none" }
+    },
+    "skeletonFirstRow": {
+      "rect": [700, 44, 564, 16],
+      "styles": {
+        "borderRadius": "999px",
+        "backgroundImage": "linear-gradient(90deg, rgb(242, 243, 245) 25%, rgb(230, 232, 235) 37%, rgb(242, 243, 245) 63%)"
+      }
+    },
+    "skeletonLastRow": { "rect": [700, 100, 338.39, 16], "styles": { "borderRadius": "999px" } },
+    "seamlessScroll": { "rect": [16, 132, 616, 88], "styles": { "overflow": "hidden" } },
+    "seamlessTrack": {
+      "rect": [16, 132, 616, 320],
+      "styles": { "transform": "matrix(1, 0, 0, 1, 0, 0)" }
+    },
+    "waterfall": {
+      "rect": [648, 132, 616, 220],
+      "styles": { "overflowX": "hidden", "overflowY": "auto", "scrollbarGutter": "stable" }
+    },
+    "waterfallFirstTile": {
+      "rect": [648, 132, 294, 221],
+      "styles": { "position": "absolute", "transform": "matrix(1, 0, 0, 1, 0, 0)" }
+    },
+    "waterfallSecondTile": {
+      "rect": [954, 132, 294, 294],
+      "styles": { "position": "absolute", "transform": "matrix(1, 0, 0, 1, 306, 0)" }
+    }
+  }
+}

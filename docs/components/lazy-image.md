@@ -272,6 +272,9 @@ const props = defineProps<{ classroomCode: string }>()
 
 - `keep-previous-on-reload`：轮询刷新时保留上一张图、失败也不闪断。
 - `lazy="observer"`：进入视口（含 `root-margin` 预加载）才开始加载，适合长列表 / 大屏。
+- 运行中将 `poll-interval` 改为 `0` 可停止后续轮询。已发出的请求仍可能在后台完成，组件卸载后会丢弃结果。
+- 在支持 IntersectionObserver 的环境中，`lazy="observer"` 配合轮询会在图片离开预加载范围后暂停计时，重新进入时按间隔继续。需要持续后台轮询时可使用普通加载模式。
+- 建议为每个业务资源使用稳定的 `loader`，例如 `:loader="loadPhoto" :key="photoId"`。若在 `load` 或 `error` 回调中切换资源，使用业务 ID 作为 key，可避免同一轮更新中的内联函数重建与真实切换混淆。
 
 ## API
 

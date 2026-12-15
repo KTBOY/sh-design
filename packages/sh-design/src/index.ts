@@ -12,7 +12,7 @@ import './styles/index.css'
 
 const components: Plugin[] = [ShLazyImage, ShSeamlessScroll, ShSkeleton, ShWaterfall]
 
-const { install: installComponents } = makeInstaller(components)
+const { install: installComponents } = /* @__PURE__ */ makeInstaller(components)
 
 const install = (app: App): void => {
   installComponents(app)

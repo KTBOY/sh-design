@@ -4,6 +4,8 @@ description: Vue3 骨架屏 ShSkeleton：组件 + v-skeleton 自定义指令双�
 
 # Skeleton 骨架屏
 
+深度模式依赖 ResizeObserver。在不支持它的环境中，`v-skeleton.deep` 会退回普通遮罩，结束加载后仍会恢复原内容。
+
 加载期间的**过渡占位**：组件模式用 `loading` 一键切换「骨架 ↔ 真实内容」；指令模式 `v-skeleton` 直接骨架化现有元素，不必另写占位模板。微光扫过动画与 [ShLazyImage](/components/lazy-image) 的骨架一致，颜色 / 时长可通过 CSS 变量定制。
 
 :::: tip 两种用法怎么选
