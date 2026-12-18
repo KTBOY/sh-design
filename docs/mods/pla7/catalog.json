@@ -1,0 +1,67 @@
+[
+  {
+    "id": "yqs-moon-ink",
+    "title": "蟾照夜云天 · 淡色水墨",
+    "category": "yue-qingshu"
+  },
+  {
+    "id": "yqs-lingsha-uniform",
+    "title": "菱纱 · 瓊華派校服配色",
+    "category": "yue-qingshu"
+  },
+  {
+    "id": "yqs-golden-autumn",
+    "title": "金秋",
+    "category": "yue-qingshu"
+  },
+  {
+    "id": "yqs-red-longkui",
+    "title": "仙三红色龙葵配色",
+    "category": "yue-qingshu"
+  },
+  {
+    "id": "yqs-red-wedding",
+    "title": "修吾红色婚服",
+    "category": "yue-qingshu"
+  },
+  {
+    "id": "yqs-zhao-linger",
+    "title": "赵灵儿套",
+    "category": "yue-qingshu"
+  },
+  {
+    "id": "academy-male-1-white",
+    "title": "男 1 · 白色服装 / 人体美白",
+    "category": "academy"
+  },
+  {
+    "id": "academy-male-2-green",
+    "title": "男 2 · 牛马服装 / 绿化",
+    "category": "academy"
+  },
+  {
+    "id": "academy-male-2-smoky",
+    "title": "男 2 · 牛马服装 / 烟熏妆",
+    "category": "academy"
+  },
+  {
+    "id": "academy-female-1-white",
+    "title": "女 1 · 白色服装 / 人体美白",
+    "category": "academy"
+  },
+  {
+    "id": "academy-female-2-white",
+    "title": "女 2 · 白色服装 / 人体美白",
+    "category": "academy"
+  },
+  {
+    "id": "weapon-bihai-crimson",
+    "title": "碧海剑 · 赤红",
+    "category": "weapon"
+  },
+  {
+    "id": "weapon-qingtian-crimson",
+    "title": "青天剑 · 赤红",
+    "category": "weapon"
+  }
+]

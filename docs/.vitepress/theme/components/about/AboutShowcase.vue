@@ -24,6 +24,7 @@ const VISIBLE_PROJECTS = PROJECTS.filter((p) => !p.hidden).map((p, index) => ({
   no: String(index + 1).padStart(2, '0')
 }))
 const productsHref = withBase('/products/')
+const modHref = withBase('/mods/pla7/')
 
 /** 深链白名单：只接受这些区块 id，非法值不滚动，避免任意 DOM 查询跳错位置 */
 const SECTION_IDS = ['projects', 'tools', 'design', 'skills']
@@ -136,7 +137,8 @@ onBeforeUnmount(() => observer?.disconnect())
           <span class="sec-zh">更多工具</span>
         </div>
         <div class="tool-grid">
-          <article v-for="(t, i) in OSS_TOOLS" :key="t.name" class="tool-card reveal">
+          <article v-for="(t, i) in OSS_TOOLS" :key="t.name" class="tool-card reveal" :class="{ 'tool-card--linked': t.id === 'pla7-mod' }">
+            <a v-if="t.id === 'pla7-mod'" class="tool-card__overlay" :href="modHref" aria-label="查看仙剑七 MOD 页面"></a>
             <div class="tool-card__head">
               <h3 class="tool-card__name">{{ t.name }}<em>{{ t.nameZh }}</em></h3>
               <span class="tool-card__no">{{ String(i + 1).padStart(2, '0') }}</span>
@@ -146,6 +148,7 @@ onBeforeUnmount(() => observer?.disconnect())
               <span v-for="tag in t.tags" :key="tag">{{ tag }}</span>
             </div>
             <div class="tool-card__links">
+              <a v-if="t.id === 'pla7-mod'" :href="modHref">MOD <span aria-hidden="true">→</span></a>
               <a
                 v-for="link in t.links"
                 :key="link.href"
@@ -574,6 +577,7 @@ onBeforeUnmount(() => observer?.disconnect())
 }
 
 .tool-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   padding: 22px 24px 20px;
@@ -584,6 +588,21 @@ onBeforeUnmount(() => observer?.disconnect())
     transform 0.25s ease,
     border-color 0.25s ease,
     box-shadow 0.25s ease;
+}
+
+.tool-card__overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.tool-card__overlay:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 3px;
+}
+
+.tool-card--linked .tool-card__links {
+  position: relative;
 }
 
 .tool-card:hover {
