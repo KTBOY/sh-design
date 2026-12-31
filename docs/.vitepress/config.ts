@@ -11,7 +11,7 @@ const { version: pkgVersion } = JSON.parse(
 export default defineConfig({
   title: 'sh-design',
   description:
-    'sh-design — 面向业务场景的 Vue3 组件库：高性能瀑布流（虚拟列表/无限滚动）、图片懒加载、无缝滚动、intersectionObserver分页、数据切片等开箱即用组件，TypeScript 友好，支持按需引入',
+    'sh-design 是面向高性能内容展示与业务交互的 Vue 3 组件库，提供虚拟瀑布流、懒加载图片、全屏图片预览、无缝滚动、骨架屏及主题和语言配置，支持 TypeScript 和按需引入。',
   lang: 'zh-CN',
   // GitHub Pages project site: https://ktboy.github.io/sh-design/
   base: '/sh-design/',
@@ -30,7 +30,7 @@ export default defineConfig({
       {
         name: 'keywords',
         content:
-          'Vue3 组件库, 瀑布流组件, 虚拟列表, 虚拟滚动, 图片懒加载, 无缝滚动, 无限滚动, ,分页加载, masonry, waterfall, lazyload,intersectionObserver, sh-design'
+          'Vue3 组件库, 瀑布流组件, 虚拟列表, 图片懒加载, 图片预览, 骨架屏, 无缝滚动, 分页加载, masonry, waterfall, lazyload, sh-design'
       }
     ],
     ['meta', { name: 'author', content: 'shukezlc' }],
@@ -43,7 +43,7 @@ export default defineConfig({
       {
         property: 'og:description',
         content:
-          '高性能瀑布流（虚拟列表 + 分页加载）、图片懒加载、无缝滚动等开箱即用组件，TypeScript 友好。'
+          '高性能虚拟瀑布流、图片懒加载与全屏预览、无缝滚动和骨架屏，支持局部主题与中英文配置。'
       }
     ],
     ['meta', { property: 'og:image', content: 'https://ktboy.github.io/sh-design/logo2.png' }],
@@ -89,12 +89,14 @@ export default defineConfig({
       // 唯一入口是个人主页 03 UI Design 区块与精选项目卡的 Spec 链接。
       '/components/': [
         {
-          text: 'sh-design组件',
+          text: 'sh-design 组件',
           items: [
             { text: 'LazyImage 懒加载图片', link: '/components/lazy-image' },
+            { text: 'ImageViewer 图片预览器', link: '/components/image-viewer' },
             { text: 'SeamlessScroll 无缝滚动', link: '/components/seamless-scroll' },
             { text: 'Skeleton 骨架屏', link: '/components/skeleton' },
-            { text: 'Waterfall 瀑布流', link: '/components/waterfall' }
+            { text: 'Waterfall 瀑布流', link: '/components/waterfall' },
+            { text: 'ConfigProvider 配置提供者', link: '/components/config-provider' }
           ]
         }
       ],

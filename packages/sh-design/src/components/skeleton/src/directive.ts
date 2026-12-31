@@ -17,9 +17,86 @@ interface SkeletonState {
   positionPriority: string
   positioned: boolean
   deep?: ReturnType<typeof createDeepSkeleton>
+  restoreInteraction?: () => void
 }
 
 const states = new WeakMap<HTMLElement, SkeletonState>()
+
+function restoreAttribute(el: Element, name: string, previous: string | null) {
+  if (previous === null) el.removeAttribute(name)
+  else el.setAttribute(name, previous)
+}
+
+// Older browsers have no native inert. Exclude dynamic controls from Tab order and
+// give a moved control its original tabindex back as soon as it leaves the host.
+function suppressTabStops(host: HTMLElement) {
+  const selector =
+    'a[href],area[href],button,input,select,textarea,summary,iframe,object,embed,audio[controls],video[controls],[contenteditable],[tabindex]'
+  const previous = new Map<Element, string | null>()
+  const hidden = host.getAttribute('aria-hidden')
+  host.setAttribute('aria-hidden', 'true')
+  function skip(el: Element) {
+    const index = el.getAttribute('tabindex')
+    if (index === '-1') return
+    previous.set(el, index)
+    el.setAttribute('tabindex', '-1')
+  }
+  function sync() {
+    for (const [el, index] of previous) {
+      if (host.contains(el)) continue
+      restoreAttribute(el, 'tabindex', index)
+      previous.delete(el)
+    }
+    if (host.matches(selector)) skip(host)
+    host.querySelectorAll(selector).forEach(skip)
+  }
+  sync()
+  const observer = typeof MutationObserver === 'function' ? new MutationObserver(sync) : undefined
+  observer?.observe(host, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ['tabindex', 'href', 'contenteditable', 'controls']
+  })
+  return () => {
+    observer?.disconnect()
+    for (const [el, index] of previous) restoreAttribute(el, 'tabindex', index)
+    restoreAttribute(host, 'aria-hidden', hidden)
+  }
+}
+
+function suspendInteraction(host: HTMLElement) {
+  const inert = host.getAttribute('inert')
+  const busy = host.getAttribute('aria-busy')
+  const focused = host.ownerDocument.activeElement
+  if (focused && host.contains(focused)) (focused as HTMLElement).blur?.()
+  host.setAttribute('aria-busy', 'true')
+  host.toggleAttribute('inert', true)
+  const restoreTabStops = typeof host.inert === 'boolean' ? undefined : suppressTabStops(host)
+
+  // Native inert blocks user input but not synthetic clicks or keyboard events.
+  const events = [
+    'click',
+    'auxclick',
+    'dblclick',
+    'keydown',
+    'keyup',
+    'beforeinput',
+    'submit',
+    'focus'
+  ]
+  function block(event: Event) {
+    if (event.type === 'focus') (event.target as HTMLElement).blur?.()
+    if (event.cancelable) event.preventDefault()
+    event.stopImmediatePropagation()
+  }
+  for (const name of events) host.addEventListener(name, block, true)
+  return () => {
+    for (const name of events) host.removeEventListener(name, block, true)
+    restoreTabStops?.()
+    restoreAttribute(host, 'inert', inert)
+    restoreAttribute(host, 'aria-busy', busy)
+  }
+}
 
 /** 关闭或切换模式时释放测量资源，并还原指令补充的定位。 */
 function clear(el: HTMLElement) {
@@ -27,6 +104,7 @@ function clear(el: HTMLElement) {
   if (!state) return
 
   state.deep?.stop()
+  state.restoreInteraction?.()
   el.classList.remove(state.mode, `${state.mode}--static`)
   if (state.positioned) {
     if (state.position) {
@@ -50,10 +128,11 @@ function apply(
   }
 
   const options = typeof value === 'object' ? value : undefined
-  const canMeasure = (deep || options?.deep) && typeof ResizeObserver === 'function'
+  const requestedDeep = !!(deep || options?.deep)
+  const canMeasure = requestedDeep && typeof ResizeObserver === 'function'
   const mode: SkeletonMode = canMeasure ? 'sh-skeleton-deep' : 'sh-skeleton-mask'
   let state = states.get(el)
-  if (state && state.mode !== mode) {
+  if (state && (state.mode !== mode || !!state.restoreInteraction !== requestedDeep)) {
     clear(el)
     state = undefined
   }
@@ -63,7 +142,8 @@ function apply(
       mode,
       position: el.style.getPropertyValue('position'),
       positionPriority: el.style.getPropertyPriority('position'),
-      positioned: false
+      positioned: false,
+      restoreInteraction: requestedDeep ? suspendInteraction(el) : undefined
     }
     states.set(el, state)
   }

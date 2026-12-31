@@ -5,6 +5,11 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { renderToString } from 'vue/server-renderer'
+import { fixture } from './ssr-fixture.mjs'
+import { verifyConfig } from './config-browser.mjs'
+import { verifyKeyboard } from './keyboard-browser.mjs'
+import { verifyStandaloneViewer } from './viewer-browser.mjs'
 
 const require = createRequire(import.meta.url)
 const playwrightPath =
@@ -72,6 +77,10 @@ const html = `<!doctype html>
 `
 
 const resources = new Map([
+  [
+    '/ssr-fixture.mjs',
+    ['text/javascript', await readFile(new URL('./ssr-fixture.mjs', import.meta.url), 'utf8')]
+  ],
   ['/', ['text/html', html]],
   [
     '/vue.js',
@@ -106,7 +115,14 @@ for (const file of await readdir(dist, { recursive: true })) {
   resources.set('/' + key, ['text/javascript', await readFile(new URL(key, dist), 'utf8')])
 }
 const css = {}
-for (const slug of ['lazy-image', 'seamless-scroll', 'skeleton', 'waterfall']) {
+for (const slug of [
+  'config-provider',
+  'image-viewer',
+  'lazy-image',
+  'seamless-scroll',
+  'skeleton',
+  'waterfall'
+]) {
   css[slug] = await readFile(require.resolve('sh-design/' + slug + '/style.css'), 'utf8')
 }
 
@@ -331,6 +347,101 @@ async function verifyInteractions(page) {
   assert.deepEqual(virtual, full)
 }
 
+async function verifyCachedFeed(page) {
+  const result = await page.evaluate(async () => {
+    const { createApp, h, KeepAlive, nextTick, ref } = await import('vue')
+    const { ShWaterfall } = await import('sh-design')
+    const host = document.createElement('div')
+    host.style.cssText = 'position:fixed;top:0;left:0;width:250px'
+    document.body.append(host)
+    const show = ref(true)
+    const items = ref([{ id: 1 }])
+    const loads = []
+    const app = createApp(() =>
+      h(KeepAlive, null, {
+        default: () =>
+          show.value
+            ? h(
+                ShWaterfall,
+                {
+                  items: items.value,
+                  style: { height: '200px' },
+                  onLoadMore: () => loads.push(items.value.length)
+                },
+                { item: ({ item }) => h('span', item.id) }
+              )
+            : h('div')
+      })
+    )
+    const paint = async () => {
+      await nextTick()
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    }
+    app.mount(host)
+    await paint()
+    items.value[0] = { id: 2 }
+    await paint()
+    const card = host.querySelector('.sh-waterfall__card')
+    const entered = card.textContent === '2' && card.classList.contains('sh-waterfall__card--in')
+    show.value = false
+    await paint()
+    items.value.push({ id: 3 })
+    await paint()
+    const inactive = [...loads]
+    show.value = true
+    await paint()
+    app.unmount()
+    await paint()
+    host.remove()
+    return { entered, inactive, loads }
+  })
+  assert.deepEqual(result, { entered: true, inactive: [1], loads: [1, 2] })
+}
+
+async function verifyHydration(page) {
+  const html = await renderToString(fixture([]))
+  const result = await page.evaluate(async (markup) => {
+    const { fixture } = await import('/ssr-fixture.mjs')
+    const host = document.createElement('div')
+    host.style.cssText = 'position:fixed;top:0;left:0;width:260px'
+    document.body.appendChild(host)
+    host.innerHTML = markup
+    const images = [...host.querySelectorAll('img')]
+    const card = host.querySelector('.sh-waterfall__item')
+    await Promise.allSettled(images.map((image) => image.decode()))
+    // decode() can reject before a native lazy image has completed its
+    // request. Exercise the pre-hydration cache path only once both settle.
+    const start = performance.now()
+    while (images.some((image) => !image.complete)) {
+      if (performance.now() - start > 3000) throw new Error('SSR images did not settle')
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+    }
+    const events = []
+    const app = fixture(events)
+    app.mount(host)
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    while (events.length < 2 && performance.now() - start < 3000) {
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+    }
+    host.querySelector('.sh-waterfall__item').click()
+    const state = {
+      events,
+      reusedImage: host.querySelector('img') === images[0],
+      reusedCard: host.contains(card),
+      measured: card.offsetWidth > 0 && !!card.style.transform,
+      loaded: host.querySelectorAll('.is-loaded').length,
+      failed: host.querySelectorAll('.is-error').length
+    }
+    app.unmount()
+    host.remove()
+    return state
+  }, html)
+  assert.deepEqual(result.events.sort(), ['/image.svg', 'error', 17].sort())
+  assert.ok(result.reusedImage && result.reusedCard && result.measured)
+  assert.equal(result.loaded, 1)
+  assert.equal(result.failed, 1)
+}
+
 async function verifyMotion(page) {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.mouse.move(330, 740)
@@ -382,10 +493,14 @@ try {
       console.log(width, isolated ? 'component styles' : 'full stylesheet')
       const page = await browser.newPage({
         viewport: { width, height: 800 },
+        hasTouch: width === 360 && !isolated,
         reducedMotion: 'reduce'
       })
       const errors = []
       page.on('pageerror', (error) => errors.push(error.message))
+      page.on('console', (msg) => {
+        if (/hydration.*mismatch/i.test(msg.text())) errors.push(msg.text())
+      })
       await page.route('**/*', async (route) => {
         const url = new URL(route.request().url())
         const resource = url.origin === origin && resources.get(url.pathname)
@@ -417,6 +532,13 @@ try {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
       if (!isolated) await verifyIndividualStyles(page)
       await verifyInteractions(page)
+      await verifyConfig(page)
+      await verifyStandaloneViewer(page)
+      if (!isolated) {
+        await verifyHydration(page)
+        await verifyCachedFeed(page)
+        await verifyKeyboard(page, width === 360)
+      }
       await verifyMotion(page)
       assert.deepEqual(errors, [])
       await page.close()

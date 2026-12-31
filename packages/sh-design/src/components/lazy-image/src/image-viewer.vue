@@ -1,68 +1,32 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import type { PropType } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { dialogProps, type ImageViewerPayload } from '../../image-viewer/src/image-viewer'
+import { useShConfig } from '../../../config'
+import { openViewerDialog } from './viewer-dialog'
 
-defineOptions({ name: 'ShImageViewer', inheritAttrs: false })
+defineOptions({ name: 'ShPreviewDialog', inheritAttrs: false })
 
 /**
- * Internal fullscreen viewer used by ShLazyImage's preview.
+ * Internal fullscreen dialog shared by thumbnail and standalone previews.
  * Behavior benchmarks Element Plus `el-image-viewer`: multiplicative zoom,
  * ESC / ←→ / ↑↓ / SPACE shortcuts, wrap-around navigation, drag to pan.
  */
-const props = defineProps({
-  /** URLs to preview; more than one enables prev/next navigation. */
-  urlList: {
-    type: Array as PropType<string[]>,
-    required: true
-  },
-  /** Index of `urlList` shown initially. */
-  initialIndex: {
-    type: Number,
-    default: 0
-  },
-  /** Zoom multiplier per zoom step (applied multiplicatively). */
-  zoomRate: {
-    type: Number,
-    default: 1.2
-  },
-  /** Minimum zoom scale. */
-  minScale: {
-    type: Number,
-    default: 0.2
-  },
-  /** Maximum zoom scale. */
-  maxScale: {
-    type: Number,
-    default: 7
-  },
-  /** Close the viewer when pressing ESC. */
-  closeOnPressEscape: {
-    type: Boolean,
-    default: true
-  },
-  /** Close the viewer when clicking the dark backdrop. */
-  hideOnClickModal: {
-    type: Boolean,
-    default: true
-  },
-  /** Alternative text for the previewed image. */
-  alt: {
-    type: String,
-    default: ''
-  }
-})
+const props = defineProps(dialogProps)
 
 const emit = defineEmits({
-  switch: (_payload: { index: number; url: string }) => true,
-  close: (_payload: { index: number; url: string }) => true
+  switch: (_payload: ImageViewerPayload) => true,
+  close: (_payload: ImageViewerPayload) => true
 })
 
+const { messages, theme, tokens } = useShConfig()
 const CLOSE_FADE_MS = 250
 
 const visible = ref(true)
 const rootRef = ref<HTMLElement | null>(null)
 const imgRef = ref<HTMLImageElement | null>(null)
-const activeIndex = ref(0)
+const len = computed(() => props.urlList.length)
+const activeIndex = ref(clampIndex(props.initialIndex))
+const currentUrl = computed(() => props.urlList[activeIndex.value] ?? '')
 const imgLoading = ref(true)
 const imgFailed = ref(false)
 const dragging = ref(false)
@@ -81,11 +45,9 @@ let dragBaseX = 0
 let dragBaseY = 0
 let lastKeyZoomAt = 0
 let closeTimer: ReturnType<typeof setTimeout> | undefined
-let prevBodyOverflow = ''
+let closing: ImageViewerPayload | undefined
+let releaseDialog: (() => void) | undefined
 let leavingEl: HTMLElement | null = null
-
-const len = computed(() => props.urlList.length)
-const currentUrl = computed(() => props.urlList[activeIndex.value] ?? '')
 
 const imgStyle = computed(() => ({
   transform: `translate3d(${offsetX.value}px, ${offsetY.value}px, 0) rotate(${deg.value}deg) scale(${scale.value})`,
@@ -97,8 +59,8 @@ function round3(n: number): number {
 }
 
 function clampIndex(index: number): number {
-  if (!len.value) return 0
-  return Math.min(Math.max(index, 0), len.value - 1)
+  if (!len.value || !Number.isFinite(index)) return 0
+  return Math.min(Math.max(Math.trunc(index), 0), len.value - 1)
 }
 
 function applyZoom(factor: number, transition: boolean) {
@@ -156,14 +118,29 @@ function resetTransform() {
   enableTransition.value = true
 }
 
+// Keep the current position when URLs change, clamping only if the list
+// shrinks. Prop updates are not user-initiated navigation events.
+watch(len, () => {
+  activeIndex.value = clampIndex(activeIndex.value)
+})
+
+watch([activeIndex, currentUrl], ([, url], [, previousUrl]) => {
+  dragPointerId = -1
+  dragging.value = false
+  resetTransform()
+  // Adjacent entries may have the same URL. In that case the browser keeps
+  // the loaded node and will not dispatch a second load event.
+  if (url !== previousUrl) {
+    imgLoading.value = true
+    imgFailed.value = false
+  }
+})
+
 function setActiveItem(index: number) {
   if (!len.value) return
   const next = ((index % len.value) + len.value) % len.value
   if (next === activeIndex.value) return
   activeIndex.value = next
-  resetTransform()
-  imgLoading.value = true
-  imgFailed.value = false
   emit('switch', { index: next, url: props.urlList[next] })
 }
 
@@ -175,12 +152,14 @@ function next() {
   setActiveItem(activeIndex.value + 1)
 }
 
-function onImgLoad() {
+function onImgLoad(event: Event) {
+  if (event.currentTarget !== imgRef.value) return
   imgLoading.value = false
   imgFailed.value = false
 }
 
-function onImgError() {
+function onImgError(event: Event) {
+  if (event.currentTarget !== imgRef.value) return
   imgLoading.value = false
   imgFailed.value = true
 }
@@ -210,16 +189,37 @@ function onPointerUp(e: PointerEvent) {
   enableTransition.value = true
 }
 
+function finishClose() {
+  if (!closing) return
+  const payload = closing
+  closing = undefined
+  clearTimeout(closeTimer)
+  emit('close', payload)
+}
+
 function requestClose() {
   if (!visible.value) return
   // Stash the element before `visible = false` unbinds the ref: if the leave
   // transition is deferred (e.g. a throttled background tab), the overlay must
   // still be removed when the component unmounts.
   leavingEl = rootRef.value
+  closing = { index: activeIndex.value, url: currentUrl.value }
   visible.value = false
-  closeTimer = setTimeout(() => {
-    emit('close', { index: activeIndex.value, url: currentUrl.value })
-  }, CLOSE_FADE_MS)
+  // A shortened or interrupted CSS transition can finish first. The timer
+  // preserves the original upper bound if animation frames are throttled.
+  closeTimer = setTimeout(finishClose, CLOSE_FADE_MS)
+}
+
+// Some touch browsers suppress the synthesized click immediately after a pan.
+// Only accept a single finger released inside the close button and consume
+// its follow-up click so it cannot fall through the fading overlay.
+function onCloseTouch(event: TouchEvent) {
+  if (event.touches.length || event.changedTouches.length !== 1) return
+  const { clientX: x, clientY: y } = event.changedTouches[0]
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return
+  if (event.cancelable) event.preventDefault()
+  requestClose()
 }
 
 function onBackdropClick() {
@@ -275,20 +275,17 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 onMounted(() => {
-  activeIndex.value = clampIndex(props.initialIndex)
   // A fully cached image may finish before the load listener attaches.
   if (imgRef.value?.complete) {
-    imgLoading.value = imgRef.value.naturalWidth === 0
+    imgLoading.value = false
     imgFailed.value = imgRef.value.naturalWidth === 0
   }
-  prevBodyOverflow = document.body.style.overflow
-  document.body.style.overflow = 'hidden'
-  document.addEventListener('keydown', onKeydown)
+  if (rootRef.value) releaseDialog = openViewerDialog(rootRef.value, onKeydown)
 })
 
 onBeforeUnmount(() => {
-  document.body.style.overflow = prevBodyOverflow
-  document.removeEventListener('keydown', onKeydown)
+  closing = undefined
+  releaseDialog?.()
   if (closeTimer) clearTimeout(closeTimer)
   if (leavingEl && leavingEl.isConnected) leavingEl.remove()
 })
@@ -296,18 +293,22 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <Transition name="sh-image-viewer" appear>
+    <Transition name="sh-image-viewer" appear @after-leave="finishClose">
       <div
         v-if="visible"
         ref="rootRef"
         class="sh-image-viewer"
+        :data-sh-theme="theme"
+        :style="tokens"
         role="dialog"
+        tabindex="-1"
         aria-modal="true"
-        aria-label="图片预览"
+        :aria-label="messages.previewTitle"
         @wheel.prevent="onWheel"
         @click.self="onBackdropClick"
       >
         <img
+          :key="currentUrl"
           ref="imgRef"
           class="sh-image-viewer__img"
           :class="{ 'is-dragging': dragging }"
@@ -325,15 +326,16 @@ onBeforeUnmount(() => {
         />
 
         <div v-if="imgLoading" class="sh-image-viewer__spinner" aria-hidden="true" />
-        <div v-else-if="imgFailed" class="sh-image-viewer__failed">图片加载失败</div>
+        <div v-else-if="imgFailed" class="sh-image-viewer__failed">{{ messages.viewerError }}</div>
 
         <div v-if="len > 1" class="sh-image-viewer__counter">{{ activeIndex + 1 }} / {{ len }}</div>
 
         <button
           type="button"
           class="sh-image-viewer__btn sh-image-viewer__close"
-          title="关闭 (ESC)"
-          aria-label="关闭预览"
+          :title="`${messages.close} (ESC)`"
+          :aria-label="messages.closePreview"
+          @touchend="onCloseTouch"
           @click="requestClose"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -346,8 +348,8 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="sh-image-viewer__btn sh-image-viewer__prev"
-            title="上一张 (←)"
-            aria-label="上一张"
+            :title="`${messages.previous} (←)`"
+            :aria-label="messages.previous"
             @click="prev"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -357,8 +359,8 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="sh-image-viewer__btn sh-image-viewer__next"
-            title="下一张 (→)"
-            aria-label="下一张"
+            :title="`${messages.next} (→)`"
+            :aria-label="messages.next"
             @click="next"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -371,8 +373,8 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="sh-image-viewer__btn"
-            title="放大 (↑ / 滚轮)"
-            aria-label="放大"
+            :title="`${messages.zoomIn} (↑ / ${messages.wheel})`"
+            :aria-label="messages.zoomIn"
             :disabled="scale >= maxScale"
             @click="zoomIn"
           >
@@ -386,8 +388,8 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="sh-image-viewer__btn"
-            title="缩小 (↓ / 滚轮)"
-            aria-label="缩小"
+            :title="`${messages.zoomOut} (↓ / ${messages.wheel})`"
+            :aria-label="messages.zoomOut"
             :disabled="scale <= minScale"
             @click="zoomOut"
           >
@@ -401,8 +403,8 @@ onBeforeUnmount(() => {
             type="button"
             class="sh-image-viewer__btn is-text"
             :class="{ 'is-active': isOriginal }"
-            title="适应窗口 / 原始尺寸 (空格)"
-            aria-label="切换适应窗口或原始尺寸"
+            :title="`${messages.fit} / ${messages.original} (${messages.space})`"
+            :aria-label="messages.toggleSize"
             @click="toggleOriginal"
           >
             1:1
@@ -410,8 +412,8 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="sh-image-viewer__btn"
-            title="向左旋转"
-            aria-label="向左旋转"
+            :title="messages.rotateLeft"
+            :aria-label="messages.rotateLeft"
             @click="rotate(-90)"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -422,8 +424,8 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="sh-image-viewer__btn"
-            title="向右旋转"
-            aria-label="向右旋转"
+            :title="messages.rotateRight"
+            :aria-label="messages.rotateRight"
             @click="rotate(90)"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -445,7 +447,8 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: rgba(0, 0, 0, 0.5);
+  background-color: var(--sh-image-viewer-mask, rgba(0, 0, 0, 0.5));
+  outline: none;
 }
 
 .sh-image-viewer__img {
@@ -469,8 +472,8 @@ onBeforeUnmount(() => {
   width: 32px;
   height: 32px;
   margin: -16px 0 0 -16px;
-  border: 3px solid rgba(255, 255, 255, 0.25);
-  border-top-color: #fff;
+  border: 3px solid var(--sh-image-viewer-spinner, rgba(255, 255, 255, 0.25));
+  border-top-color: var(--sh-image-viewer-color, #fff);
   border-radius: 50%;
   animation: sh-image-viewer-spin 0.8s linear infinite;
   pointer-events: none;
@@ -481,7 +484,7 @@ onBeforeUnmount(() => {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--sh-image-viewer-error-color, rgba(255, 255, 255, 0.85));
   font-size: var(--sh-font-size-sm, 14px);
   pointer-events: none;
 }
@@ -493,8 +496,8 @@ onBeforeUnmount(() => {
   transform: translateX(-50%);
   padding: 4px 12px;
   border-radius: 12px;
-  background-color: rgba(0, 0, 0, 0.4);
-  color: #fff;
+  background-color: var(--sh-image-viewer-counter-bg, rgba(0, 0, 0, 0.4));
+  color: var(--sh-image-viewer-color, #fff);
   font-size: var(--sh-font-size-sm, 14px);
   line-height: 1;
   pointer-events: none;
@@ -511,13 +514,18 @@ onBeforeUnmount(() => {
   border: none;
   border-radius: 50%;
   background-color: transparent;
-  color: #fff;
+  color: var(--sh-image-viewer-color, #fff);
   cursor: pointer;
   transition: background-color 0.2s ease;
 }
 
 .sh-image-viewer__btn:hover:not(:disabled) {
-  background-color: rgba(255, 255, 255, 0.2);
+  background-color: var(--sh-image-viewer-hover-bg, rgba(255, 255, 255, 0.2));
+}
+
+.sh-image-viewer__btn:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
 }
 
 .sh-image-viewer__btn:disabled {
@@ -542,7 +550,7 @@ onBeforeUnmount(() => {
 }
 
 .sh-image-viewer__btn.is-active {
-  background-color: rgba(255, 255, 255, 0.25);
+  background-color: var(--sh-image-viewer-active-bg, rgba(255, 255, 255, 0.25));
 }
 
 .sh-image-viewer__close {
@@ -573,7 +581,7 @@ onBeforeUnmount(() => {
   gap: 4px;
   padding: 6px;
   border-radius: 999px;
-  background-color: rgba(0, 0, 0, 0.55);
+  background-color: var(--sh-image-viewer-toolbar-bg, rgba(0, 0, 0, 0.55));
 }
 
 .sh-image-viewer__toolbar .sh-image-viewer__btn {

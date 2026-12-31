@@ -1,6 +1,6 @@
 {
   "name": "sh-design",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A functional & business-oriented Vue 3 component library",
   "keywords": [
     "vue",
@@ -32,6 +32,16 @@
       "import": "./dist/sh-design.js",
       "require": "./dist/sh-design.cjs"
     },
+    "./config-provider": {
+      "types": "./dist/components/config-provider/index.d.ts",
+      "import": "./dist/config-provider.js",
+      "require": "./dist/config-provider.cjs"
+    },
+    "./image-viewer": {
+      "types": "./dist/components/image-viewer/index.d.ts",
+      "import": "./dist/image-viewer.js",
+      "require": "./dist/image-viewer.cjs"
+    },
     "./lazy-image": {
       "types": "./dist/components/lazy-image/index.d.ts",
       "import": "./dist/lazy-image.js",
@@ -52,6 +62,8 @@
       "import": "./dist/waterfall.js",
       "require": "./dist/waterfall.cjs"
     },
+    "./config-provider/style.css": "./dist/config-provider.css",
+    "./image-viewer/style.css": "./dist/image-viewer.css",
     "./lazy-image/style.css": "./dist/lazy-image.css",
     "./seamless-scroll/style.css": "./dist/seamless-scroll.css",
     "./skeleton/style.css": "./dist/skeleton.css",
@@ -68,10 +80,11 @@
     "**/*.css"
   ],
   "scripts": {
-    "test": "node scripts/check-consumer.mjs && node tests/contract.mjs && node --test tests/runtime.mjs tests/image.mjs tests/waterfall.mjs && tsc --noEmit --module ESNext --moduleResolution bundler --strict --skipLibCheck --target ES2022 tests/consumer.ts",
+    "test": "node scripts/check-consumer.mjs && node tests/contract.mjs && node --test tests/runtime.mjs tests/image.mjs tests/waterfall.mjs && pnpm run test:types",
+    "test:types": "tsc --noEmit --module ESNext --moduleResolution bundler --strict --target ES2022 tests/consumer.ts && tsc --noEmit --module NodeNext --moduleResolution NodeNext --strict --target ES2022 tests/consumer.ts",
     "test:browser": "node tests/browser.mjs",
     "test:perf": "node tests/perf.mjs",
-    "build": "node ./scripts/sync-version.mjs && vite build && node ./scripts/build-styles.mjs",
+    "build": "node ./scripts/sync-version.mjs && vite build && node ./scripts/normalize-declarations.mjs && node ./scripts/build-styles.mjs",
     "prepublishOnly": "npm run build",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
     "version": "node ./scripts/sync-version.mjs && git add src/version.ts"

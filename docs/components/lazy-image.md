@@ -13,6 +13,11 @@ import { withBase } from 'vitepress'
 const v = ref(0)
 const refresh = () => (v.value += 1)
 const seeds = ['forest', 'ocean', 'city', 'desert']
+const simulateEmpty = ref(false)
+const keepPrevious = ref(true)
+const loaderMessage = ref('等待加载')
+const loadPoster = async () => withBase('/tool-city-poster.webp')
+const loadEmpty = async () => ''
 </script>
 
 <div style="margin: 20px 0 8px;">
@@ -64,6 +69,29 @@ const seeds = ['forest', 'ocean', 'city', 'desert']
 </template>
 ```
 
+## 服务端渲染与首屏图片
+
+直接传入非空 `src` 时，服务端 HTML 会包含带真实地址和 `alt` 的 `<img>`。首屏主图可用 `:lazy="false"` 让浏览器立即请求，其他图片默认使用原生 `loading="lazy"`。请在服务端和客户端提供相同的初始地址和加载策略，并为图片预留尺寸。
+
+<div class="sh-demo">
+  <ShLazyImage
+    :src="withBase('/tool-city-poster.webp')"
+    alt="工具城市全景"
+    :lazy="false"
+    width="min(100%, 320px)"
+    :height="180"
+    :radius="8"
+  />
+</div>
+
+```vue
+<template>
+  <ShLazyImage src="/cover.webp" alt="城市全景" :lazy="false" width="100%" :height="180" />
+</template>
+```
+
+初始 HTML 保留加载占位。客户端接管时，如果图片已经加载完成或失败，组件会更新显示状态，并为这次请求触发一次 `load` 或 `error`。使用 `lazy="observer"` 或传入 `loader` 时，服务端只输出占位内容，实际取图留到客户端执行。
+
 ## 填充方式
 
 通过 `fit` 设置图片填充方式，与 CSS `object-fit` 一致：`fill` / `contain` / `cover` / `none` / `scale-down`。
@@ -102,26 +130,26 @@ const seeds = ['forest', 'ocean', 'city', 'desert']
 
 ## 图片预览
 
-开启 `preview`（默认关闭）后，图片加载完成时**悬浮显示预览遮罩**（眼睛图标 + 文案），点击打开全屏查看器。
+开启 `preview`（默认关闭）后，图片加载完成即可点击或轻触图片打开全屏查看器。鼠标悬停或用 Tab 键聚焦时，图片会显示预览遮罩。为每张图片填写有意义的 `alt`，读屏用户就能区分不同的预览入口。
 
 <div class="sh-demo">
   <div style="width: 220px; height: 150px">
-    <ShLazyImage src="https://picsum.photos/seed/preview/440/300" preview />
+    <ShLazyImage :src="withBase('/tool-city-poster.webp')" alt="工具城市全景" preview />
   </div>
 </div>
 
 ```vue
 <template>
-  <ShLazyImage src="..." preview />
+  <ShLazyImage src="/cover.webp" alt="工具城市全景" preview />
 </template>
 ```
 
-查看器对标 Element Plus / Ant Design 的交互：
+按 Tab 聚焦上方图片，用 Enter 或空格打开查看器。焦点会先移入预览对话框，按 Tab 可从关闭按钮开始浏览可用控件，Shift + Tab 反向移动。关闭后，如果触发预览的入口仍在页面中，焦点会回到入口。
 
 - **缩放**：滚轮 / 工具栏「+ / −」/ ↑ ↓ 键，乘法步进（`preview-zoom-rate`，默认 `1.2`），范围 `preview-min-scale` ~ `preview-max-scale`（默认 `0.2` ~ `7`）
-- **拖拽**：按住图片拖动平移（缩放或旋转后同样可拖）
+- **拖拽**：用鼠标按住图片拖动，或用手指在图片上平移（缩放或旋转后同样可拖）
 - **旋转**：工具栏左右旋转按钮（每次 90°）
-- **1:1 / 适应窗口**：工具栏或空格键，在原始尺寸与适应窗口间切换
+- **1:1 / 适应窗口**：使用工具栏或在对话框刚打开时按空格键。焦点移入按钮后，空格会激活当前按钮
 - **关闭**：右上角 × / `ESC`（`preview-close-on-press-escape`）/ 点击遮罩（`preview-hide-on-click-modal`）
 
 ### 多图切换
@@ -163,7 +191,7 @@ const seeds = ['forest', 'ocean', 'city', 'desert']
 
 ### 自定义预览遮罩
 
-通过 `#preview-mask` 插槽自定义悬浮遮罩内容。
+通过 `#preview-mask` 插槽自定义悬浮遮罩内容。外层已提供按钮语义和键盘操作，插槽中建议只放图标和文字，避免嵌套按钮或链接。
 
 <div class="sh-demo">
   <div style="width: 220px; height: 150px">
@@ -272,9 +300,36 @@ const props = defineProps<{ classroomCode: string }>()
 
 - `keep-previous-on-reload`：轮询刷新时保留上一张图、失败也不闪断。
 - `lazy="observer"`：进入视口（含 `root-margin` 预加载）才开始加载，适合长列表 / 大屏。
+- 等待首次加载或按视口轮询时，修改 `root-margin` 会重新观察。切换为 `:lazy="false"` 会立即开始首次加载，切换为 `:lazy="true"` 则交给浏览器原生懒加载。仅切换策略不会重新请求已加载的图片。
 - 运行中将 `poll-interval` 改为 `0` 可停止后续轮询。已发出的请求仍可能在后台完成，组件卸载后会丢弃结果。
 - 在支持 IntersectionObserver 的环境中，`lazy="observer"` 配合轮询会在图片离开预加载范围后暂停计时，重新进入时按间隔继续。需要持续后台轮询时可使用普通加载模式。
 - 建议为每个业务资源使用稳定的 `loader`，例如 `:loader="loadPhoto" :key="photoId"`。若在 `load` 或 `error` 回调中切换资源，使用业务 ID 作为 key，可避免同一轮更新中的内联函数重建与真实切换混淆。
+
+### 加载器返回空地址
+
+`loader` 返回空字符串或全空白字符串时，本次请求触发一次 `error`。已有图片且开启 `keep-previous-on-reload` 时继续显示原图，否则显示失败占位。后续轮询仍会按时执行。
+
+等图片加载后点击「模拟空地址」，再点击「恢复图片」。取消勾选「保留上一张图」后重复操作，可对比两种失败状态。
+
+<div class="sh-demo" style="flex-direction: column; align-items: flex-start; gap: 12px;">
+  <ShLazyImage
+    :loader="simulateEmpty ? loadEmpty : loadPoster"
+    :keep-previous-on-reload="keepPrevious"
+    alt="工具城市"
+    width="min(100%, 240px)"
+    :height="135"
+    :radius="8"
+    @load="loaderMessage = '加载成功'"
+    @error="loaderMessage = '加载失败，地址为空'"
+  />
+  <label><input v-model="keepPrevious" type="checkbox" /> 保留上一张图</label>
+  <button
+    type="button"
+    style="padding: 6px 14px; border-radius: 6px; background: var(--vp-c-brand-1); color: var(--vp-c-white);"
+    @click="simulateEmpty = !simulateEmpty"
+  >{{ simulateEmpty ? '恢复图片' : '模拟空地址' }}</button>
+  <span role="status">{{ loaderMessage }}</span>
+</div>
 
 ## API
 
@@ -298,7 +353,7 @@ const props = defineProps<{ classroomCode: string }>()
 | `error-text` | 加载失败文案；传 `false` / `null` / `''` 时不渲染文案节点（仅兜底图），传 `true` 用默认文案 | `string \| boolean \| null` | `'加载失败'` |
 | `error-src` | 加载失败兜底图（默认内置图） | `string` | `''` |
 | `show-error-image` | 失败时是否展示兜底图 | `boolean` | `true` |
-| `preview` | 是否开启全屏预览（悬浮遮罩 + 点击打开） | `boolean` | `false` |
+| `preview` | 是否开启全屏预览，支持点击、轻触、Enter 或空格打开 | `boolean` | `false` |
 | `preview-src-list` | 预览图列表（多张可在查看器内切换）；为空时预览当前图 | `string[]` | `[]` |
 | `preview-initial-index` | 预览初始索引（`preview-src-list`） | `number` | `0` |
 | `preview-zoom-rate` | 查看器缩放步进倍率（乘法） | `number` | `1.2` |

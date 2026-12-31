@@ -10,6 +10,14 @@ $env:NODE_ENV='production'
 node packages/sh-design/tests/perf.mjs
 ```
 
+## 第二轮升级验收
+
+在仓库根运行 `pnpm check:library`，按目录、lint、类型、构建、消费者与运行时的顺序检查。消费者在严格 Bundler 和 NodeNext 下分别编译，包含有效配置与有意传错参数的反向用例。旧快照仍只记录原来的四个组件，新增组件的运行时契约由 `contract.mjs` 单独检查。
+
+构建成功后运行 `node packages/sh-design/tests/packed.mjs`。脚本创建临时项目，离线打包并安装 tgz，沿用本地 Vue 作为 peer，验证六个组件的全量及按需注册、严格类型、根和子路径各自的 JS 与样式。测试结束只清理本次创建的临时目录。
+
+`pnpm --filter sh-design test:browser` 验证缓存图片水合、键盘焦点、触摸拖动、嵌套配置和两种预览共存。运行 `pnpm docs:build` 后可用 `node docs/scripts/check-preview.mjs` 验证站内导航、双尺寸布局、配置切换和图库。两个浏览器脚本共用下方的 Playwright 设置。
+
 Playwright 可用 SH_DESIGN_PLAYWRIGHT_PATH 指向已安装的 playwright-core 目录。浏览器使用本机 Edge，拦截所有请求，本地提供 Vue 和产物。基线为 Edge 154、360×800 和 1280×800、减少动态效果。比较关键几何、样式和真实交互，不代表全平台像素一致。只有经评审的设计变更才可使用 browser.mjs --update。api.json 固定运行时属性、默认值、事件名与导出。consumer.ts 编译既有使用方式。
 
 ## a31adc9 基线

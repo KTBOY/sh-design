@@ -1,4 +1,5 @@
 import type { ExtractPropTypes, PropType } from 'vue'
+import type { PublicProps } from '../../../utils/public-props'
 
 export type LazyImageFit = 'fill' | 'contain' | 'cover' | 'none' | 'scale-down'
 export type LazyImageStatus = 'idle' | 'loading' | 'loaded' | 'error'
@@ -166,6 +167,7 @@ export const lazyImageProps = {
 }
 
 export type LazyImageProps = ExtractPropTypes<typeof lazyImageProps>
+export type LazyImagePublicProps = PublicProps<typeof lazyImageProps>
 
 export const lazyImageEmits = {
   /** Emitted when the image finishes loading. */

@@ -1,4 +1,5 @@
 import type { ExtractPropTypes, PropType } from 'vue'
+import type { PublicProps } from '../../../utils/public-props'
 
 export type SeamlessScrollDirection = 'up' | 'down' | 'left' | 'right'
 
@@ -56,4 +57,5 @@ export const seamlessScrollEmits = {
 }
 
 export type SeamlessScrollProps = ExtractPropTypes<typeof seamlessScrollProps>
+export type SeamlessScrollPublicProps = PublicProps<typeof seamlessScrollProps>
 export type SeamlessScrollEmits = typeof seamlessScrollEmits

@@ -7,7 +7,14 @@ import { build, normalizePath } from 'vite'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const entryId = '\0sh-design-style'
 
-for (const component of ['lazy-image', 'seamless-scroll', 'skeleton', 'waterfall']) {
+for (const component of [
+  'config-provider',
+  'image-viewer',
+  'lazy-image',
+  'seamless-scroll',
+  'skeleton',
+  'waterfall'
+]) {
   // Use the same Vue compiler and root as the JS build so scoped selectors match.
   const styles = component === 'skeleton' ? 'styles/index.css' : 'styles/var.css'
   const source = (path) => JSON.stringify(normalizePath(resolve(root, 'src', path)))

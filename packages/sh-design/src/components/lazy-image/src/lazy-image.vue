@@ -1,59 +1,41 @@
 <script setup lang="ts">
-import {
-  computed,
-  nextTick,
-  onActivated,
-  onBeforeUnmount,
-  onDeactivated,
-  onMounted,
-  ref,
-  shallowRef,
-  watch
-} from 'vue'
-import { lazyImageProps, lazyImageEmits, LAZY_IMAGE_DEFAULT_ERROR_TEXT } from './lazy-image'
-import type { LazyImageStatus } from './lazy-image'
+import { computed, getCurrentInstance, onDeactivated, ref, shallowRef } from 'vue'
+import { lazyImageProps, lazyImageEmits } from './lazy-image'
+import { useImageSource } from './useImageSource'
+import { useShConfig } from '../../../config'
 import { imageErrorDataUrl } from '../../../assets/image-error'
 import { eyeIconDataUrl } from '../../../assets/eye-icon'
-import { observeIntersection } from '../../../utils/intersection'
 import ImageViewer from './image-viewer.vue'
 
 defineOptions({ name: 'ShLazyImage' })
 
 const props = defineProps(lazyImageProps)
 const emit = defineEmits(lazyImageEmits)
+const { messages } = useShConfig()
+const instance = getCurrentInstance()
 
 const root = ref<HTMLElement | null>(null)
-const status = ref<LazyImageStatus>(props.lazy === 'observer' ? 'idle' : 'loading')
-
-interface ImageSource {
-  id: number
-  url: string
-  isObject: boolean
-}
-
-const displayed = shallowRef<ImageSource>()
-const pending = shallowRef<ImageSource>()
-const images = computed(() => [displayed.value, pending.value].filter((source) => !!source))
-let imageId = 0
-let generation = 0
-let requesting = false
-let started = false
-let active = true
-let nearViewport = true
-let notifying = false
-let pollTimer: ReturnType<typeof setInterval> | undefined
-let stopObserving: (() => void) | undefined
+const imageNodes = shallowRef<HTMLImageElement[]>([])
+const { status, displayed, pending, images, onImgLoad, onImgError } = useImageSource(
+  props,
+  emit,
+  root,
+  imageNodes
+)
 
 const errorImage = computed(() => props.errorSrc || imageErrorDataUrl)
 const nativeLoading = computed<'lazy' | 'eager'>(() => (props.lazy === true ? 'lazy' : 'eager'))
 
-// `error-text` accepts `false` / `null` / `''` to omit the text node entirely
-// (fallback image only); `true` falls back to the default text.
-const normalizedErrorText = computed(() => {
-  const t = props.errorText
-  if (typeof t === 'string') return t
-  return t === true ? LAZY_IMAGE_DEFAULT_ERROR_TEXT : ''
-})
+// Read the raw binding on each render. Adding or removing an explicit string
+// equal to the legacy prop default does not change the resolved prop value.
+function normalizedErrorText() {
+  const text = props.errorText
+  const raw = instance?.vnode.props
+  if (text === true || (raw?.errorText === undefined && raw?.['error-text'] === undefined)) {
+    return messages.value.imageError
+  }
+  return typeof text === 'string' ? text : ''
+}
 
 // Preview: an explicit list enables navigation; otherwise preview the loaded image.
 const previewList = computed(() => {
@@ -64,9 +46,26 @@ const previewable = computed(() => props.preview && previewList.value.length > 0
 const showPreviewMask = computed(() => previewable.value && status.value === 'loaded')
 const viewerOpen = ref(false)
 
-function openPreview() {
-  if (!showPreviewMask.value) return
+onDeactivated(() => {
+  // Teleported content lives outside the cached subtree.
+  viewerOpen.value = false
+})
+
+function openPreview(event: Event) {
+  if (!showPreviewMask.value || viewerOpen.value) return
+  // Touch browsers do not always focus a tapped role="button". Give the
+  // viewer a stable return target regardless of how the preview was opened.
+  const trigger = event.currentTarget as HTMLElement
+  if (!trigger.contains(trigger.ownerDocument.activeElement)) trigger.focus({ preventScroll: true })
   viewerOpen.value = true
+}
+
+function onPreviewKeydown(event: KeyboardEvent) {
+  if (event.isComposing || event.defaultPrevented) return
+  if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Spacebar') return
+  event.preventDefault()
+  event.stopPropagation()
+  if (!event.repeat) openPreview(event)
 }
 
 function onViewerSwitch(payload: { index: number; url: string }) {
@@ -88,161 +87,6 @@ const wrapperStyle = computed(() => ({
   height: toSize(props.height),
   borderRadius: typeof props.radius === 'number' ? `${props.radius}px` : props.radius
 }))
-
-function clearImage(target: typeof pending) {
-  if (target.value?.isObject) URL.revokeObjectURL(target.value.url)
-  target.value = undefined
-}
-
-function prepareImage() {
-  clearImage(pending)
-  if (!props.keepPreviousOnReload) clearImage(displayed)
-  status.value = displayed.value ? 'loaded' : 'loading'
-}
-
-function setPending(url: string, isObject = false) {
-  if (url) pending.value = { id: ++imageId, url, isObject }
-}
-
-// A parent state update from these events can recreate an inline loader in the
-// same Vue flush. Later polls still read the newest callback from props.
-function notifyImage(notify: () => void) {
-  notifying = true
-  notify()
-  // Also cover handlers that await nextTick before updating the parent.
-  nextTick(() => {
-    nextTick(() => {
-      notifying = false
-    })
-  })
-}
-
-function failImage(error?: Error) {
-  clearImage(pending)
-  status.value = displayed.value ? 'loaded' : 'error'
-  notifyImage(() => emit('error', error ? { error } : {}))
-}
-
-async function runLoader() {
-  const loader = props.loader
-  if (!loader || requesting || pending.value) return
-  const requestGeneration = generation
-  requesting = true
-  prepareImage()
-  try {
-    const result = await loader()
-    if (requestGeneration !== generation) return
-    if (typeof result === 'string') setPending(result)
-    else setPending(URL.createObjectURL(result), true)
-  } catch (e) {
-    if (requestGeneration === generation) failImage(e instanceof Error ? e : new Error(String(e)))
-  } finally {
-    if (requestGeneration === generation) requesting = false
-  }
-}
-
-function syncPolling() {
-  clearInterval(pollTimer)
-  pollTimer = undefined
-  if (active && nearViewport && started && props.loader && props.pollInterval > 0) {
-    pollTimer = setInterval(runLoader, props.pollInterval)
-  }
-}
-
-function replaceSource() {
-  generation++
-  requesting = false
-  clearImage(pending)
-  if (props.loader) void runLoader()
-  else {
-    prepareImage()
-    setPending(props.src)
-  }
-}
-
-function start() {
-  if (started) return
-  started = true
-  replaceSource()
-  syncPolling()
-}
-
-function onImgLoad(source: ImageSource) {
-  if (pending.value !== source) return
-  clearImage(displayed)
-  displayed.value = source
-  pending.value = undefined
-  status.value = 'loaded'
-  notifyImage(() => emit('load', { url: source.url }))
-}
-
-function onImgError(source: ImageSource) {
-  if (pending.value === source) failImage()
-}
-
-function syncVisibility() {
-  stopObserving?.()
-  stopObserving = undefined
-  nearViewport = true
-  const polling = !!props.loader && props.pollInterval > 0
-  if (props.lazy === 'observer' && root.value && (!started || polling)) {
-    stopObserving = observeIntersection(
-      root.value,
-      (entries) => {
-        nearViewport = entries[entries.length - 1].isIntersecting
-        if (nearViewport && !polling) {
-          stopObserving?.()
-          stopObserving = undefined
-        }
-        if (!started && nearViewport) start()
-        else syncPolling()
-      },
-      { rootMargin: props.rootMargin, threshold: 0.01 }
-    )
-    nearViewport = !stopObserving
-  }
-  if (!started && nearViewport) start()
-  else syncPolling()
-}
-
-onMounted(syncVisibility)
-onDeactivated(() => {
-  active = false
-  // Teleported content lives outside the cached subtree.
-  viewerOpen.value = false
-  stopObserving?.()
-  stopObserving = undefined
-  syncPolling()
-})
-onActivated(() => {
-  if (active) return
-  active = true
-  syncVisibility()
-})
-
-onBeforeUnmount(() => {
-  generation++
-  started = false
-  syncPolling()
-  stopObserving?.()
-  stopObserving = undefined
-  clearImage(pending)
-  clearImage(displayed)
-})
-
-watch(
-  [() => props.loader, () => props.src, () => props.pollInterval],
-  ([loader, src, interval], [previousLoader, previousSrc, previousInterval]) => {
-    const modeChanged = !!loader !== !!previousLoader
-    if (!started) {
-      if (active && (modeChanged || interval !== previousInterval)) syncVisibility()
-      return
-    }
-    const loaderChanged = !!loader && loader !== previousLoader && !notifying
-    if (modeChanged || loaderChanged || (!loader && src !== previousSrc)) replaceSource()
-    if (active && (modeChanged || interval !== previousInterval)) syncVisibility()
-  }
-)
 </script>
 
 <template>
@@ -263,16 +107,16 @@ watch(
 
     <!-- Error fallback: image + text, fully overridable via the `error` slot -->
     <div v-if="status === 'error'" class="sh-lazy-image__error">
-      <slot name="error" :src="errorImage" :text="normalizedErrorText">
+      <slot name="error" :src="errorImage" :text="normalizedErrorText()">
         <img
           v-if="showErrorImage"
           class="sh-lazy-image__error-img"
           :src="errorImage"
-          :alt="normalizedErrorText"
+          :alt="normalizedErrorText()"
           draggable="false"
         />
-        <span v-if="normalizedErrorText" class="sh-lazy-image__error-text">{{
-          normalizedErrorText
+        <span v-if="normalizedErrorText()" class="sh-lazy-image__error-text">{{
+          normalizedErrorText()
         }}</span>
       </slot>
     </div>
@@ -281,6 +125,7 @@ watch(
     <img
       v-for="image in images"
       :key="image.id"
+      ref="imageNodes"
       class="sh-lazy-image__inner"
       :class="{ 'is-pending': image === pending }"
       :aria-hidden="image === pending ? true : undefined"
@@ -298,10 +143,19 @@ watch(
     <slot />
 
     <!-- Preview hover mask: eye icon + text, opens the fullscreen viewer -->
-    <div v-if="showPreviewMask" class="sh-lazy-image__preview-mask" @click="openPreview">
+    <div
+      v-if="showPreviewMask"
+      class="sh-lazy-image__preview-mask"
+      role="button"
+      tabindex="0"
+      aria-haspopup="dialog"
+      :aria-label="alt ? `${messages.preview} ${alt}` : messages.preview"
+      @click="openPreview"
+      @keydown.self="onPreviewKeydown"
+    >
       <slot name="preview-mask">
         <img class="sh-lazy-image__preview-eye" :src="eyeIconDataUrl" alt="" draggable="false" />
-        <span class="sh-lazy-image__preview-text">预览</span>
+        <span class="sh-lazy-image__preview-text">{{ messages.preview }}</span>
       </slot>
     </div>
 
@@ -359,9 +213,14 @@ watch(
 .sh-lazy-image__skeleton {
   width: 100%;
   height: 100%;
-  background: linear-gradient(90deg, #f2f3f5 25%, #e6e8eb 37%, #f2f3f5 63%);
+  background: linear-gradient(
+    90deg,
+    var(--sh-skeleton-bg, #f2f3f5) 25%,
+    var(--sh-skeleton-highlight, #e6e8eb) 37%,
+    var(--sh-skeleton-bg, #f2f3f5) 63%
+  );
   background-size: 400% 100%;
-  animation: sh-lazy-image-shimmer 1.4s ease infinite;
+  animation: sh-lazy-image-shimmer var(--sh-skeleton-duration, 1.4s) ease infinite;
 }
 
 .sh-lazy-image__error {
@@ -396,8 +255,8 @@ watch(
   gap: 6px;
   align-items: center;
   justify-content: center;
-  background-color: rgba(0, 0, 0, 0.5);
-  color: #fff;
+  background-color: var(--sh-lazy-image-preview-mask, var(--sh-image-viewer-mask, rgba(0, 0, 0, 0.5)));
+  color: var(--sh-lazy-image-preview-color, var(--sh-image-viewer-color, #fff));
   font-size: var(--sh-font-size-sm);
   cursor: zoom-in;
   opacity: 0;
@@ -406,6 +265,12 @@ watch(
 
 .sh-lazy-image:hover .sh-lazy-image__preview-mask {
   opacity: 1;
+}
+
+.sh-lazy-image__preview-mask:focus-visible {
+  opacity: 1;
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
 }
 
 .sh-lazy-image__preview-eye {

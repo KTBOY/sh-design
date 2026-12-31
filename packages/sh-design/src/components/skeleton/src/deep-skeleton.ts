@@ -107,8 +107,6 @@ export function createDeepSkeleton(host: HTMLElement) {
   const layer = doc.createElement('div')
   layer.className = 'sh-skeleton-deep__layer'
   layer.setAttribute('aria-hidden', 'true')
-  const originalBusy = host.getAttribute('aria-busy')
-  host.setAttribute('aria-busy', 'true')
   host.appendChild(layer)
 
   const hidden = new Map<Element, string | null>()
@@ -425,8 +423,6 @@ export function createDeepSkeleton(host: HTMLElement) {
     hidden.clear()
     observed.clear()
     layer.remove()
-    if (originalBusy === null) host.removeAttribute('aria-busy')
-    else host.setAttribute('aria-busy', originalBusy)
   }
 
   return { stop }

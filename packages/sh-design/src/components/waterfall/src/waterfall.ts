@@ -1,4 +1,5 @@
 import type { ExtractPropTypes, PropType } from 'vue'
+import type { PublicProps } from '../../../utils/public-props'
 
 export type WaterfallLayout = 'waterfall' | 'grid'
 
@@ -179,4 +180,5 @@ export const waterfallEmits = {
 }
 
 export type WaterfallProps = ExtractPropTypes<typeof waterfallProps>
+export type WaterfallPublicProps = PublicProps<typeof waterfallProps>
 export type WaterfallEmits = typeof waterfallEmits

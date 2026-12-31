@@ -38,6 +38,91 @@ async function flush() {
   await nextTick()
 }
 
+test('an unstarted image rebinds rootMargin and starts immediately when lazy changes', async (context) => {
+  const fixture = setup(context, { lazy: 'observer', src: '/first.jpg' })
+  const [initial] = fixture.environment.intersections
+  fixture.props.value = { lazy: 'observer', rootMargin: '600px', src: '/second.jpg' }
+  await flush()
+  assert.equal(initial.targets.size, 0)
+  const updated = fixture.environment.intersections.at(-1)
+  assert.equal(updated.options.rootMargin, '600px')
+  assert.equal(updated.targets.size, 1)
+  initial.notify()
+  await flush()
+  assert.deepEqual(fixture.images(), [])
+
+  fixture.props.value = { lazy: false, rootMargin: '600px', src: '/latest.jpg' }
+  await flush()
+  assert.equal(updated.targets.size, 0)
+  const [image] = fixture.images()
+  assert.equal(image.props.src, '/latest.jpg')
+  assert.equal(image.props.loading, 'eager')
+  fixture.props.value = { lazy: true, src: '/latest.jpg' }
+  await flush()
+  assert.equal(fixture.images()[0], image)
+  assert.equal(image.props.loading, 'lazy')
+})
+
+test('switching observer polling strategies keeps a single timer and the loaded image', async (context) => {
+  context.mock.timers.enable({ apis: ['setInterval'] })
+  let calls = 0
+  const options = { loader: async () => String(++calls), pollInterval: 10 }
+  const fixture = setup(context, options)
+  await flush()
+  const [image] = fixture.images()
+  image.props.onLoad()
+  fixture.props.value = { ...options, lazy: 'observer' }
+  await flush()
+  context.mock.timers.tick(20)
+  assert.equal(calls, 1)
+  const [initial] = fixture.environment.intersections
+  initial.notify()
+  fixture.props.value = { ...options, lazy: 'observer', rootMargin: '0px' }
+  await flush()
+  assert.equal(initial.targets.size, 0)
+  context.mock.timers.tick(20)
+  assert.equal(calls, 1)
+  const current = fixture.environment.intersections.at(-1)
+  current.notify(false)
+  fixture.props.value = options
+  await flush()
+  assert.equal(current.targets.size, 0)
+  assert.equal(fixture.images()[0], image)
+  context.mock.timers.tick(10)
+  assert.equal(calls, 2)
+})
+
+test('an empty loader URL reports one error and leaves the loading state', async (context) => {
+  const fixture = setup(context, { loader: async () => '' })
+  await flush()
+  assert.equal(fixture.errors.length, 1)
+  assert.deepEqual(fixture.images(), [])
+  assert.equal(byClass(fixture.root, 'sh-lazy-image__error').length, 1)
+  assert.equal(byClass(fixture.root, 'sh-lazy-image__placeholder').length, 0)
+})
+
+test('an empty poll result retains the previous image and allows the next poll', async (context) => {
+  context.mock.timers.enable({ apis: ['setInterval'] })
+  const urls = ['/first.jpg', '   ', '/next.jpg']
+  const fixture = setup(context, {
+    loader: async () => urls.shift(),
+    keepPreviousOnReload: true,
+    pollInterval: 10
+  })
+  await flush()
+  const [image] = fixture.images()
+  image.props.onLoad()
+  context.mock.timers.tick(10)
+  await flush()
+  assert.equal(fixture.errors.length, 1)
+  assert.deepEqual(fixture.images(), [image])
+  assert.equal(byClass(fixture.root, 'sh-lazy-image__error').length, 0)
+  context.mock.timers.tick(10)
+  await flush()
+  assert.equal(fixture.images()[1].props.src, '/next.jpg')
+  assert.equal(fixture.errors.length, 1)
+})
+
 test('observer polling pauses offscreen and resumes with one timer', async (context) => {
   context.mock.timers.enable({ apis: ['setInterval'] })
   let count = 0
@@ -59,6 +144,42 @@ test('observer polling pauses offscreen and resumes with one timer', async (cont
   assert.equal(count, 2)
   fixture.unmount()
   assert.equal(io.targets.size, 0)
+})
+
+test('unmount releases both blob URLs and ignores queued image and observer events', async (context) => {
+  context.mock.timers.enable({ apis: ['setInterval'] })
+  let calls = 0
+  const revoked = []
+  context.mock.method(URL, 'createObjectURL', () => `blob:photo-${calls}`)
+  context.mock.method(URL, 'revokeObjectURL', (url) => revoked.push(url))
+  const fixture = setup(context, {
+    lazy: 'observer',
+    pollInterval: 10,
+    keepPreviousOnReload: true,
+    loader: async () => new Blob([String(++calls)])
+  })
+  const [observer] = fixture.environment.intersections
+  const [target] = observer.targets
+  observer.notify()
+  await flush()
+  fixture.images()[0].props.onLoad()
+  context.mock.timers.tick(10)
+  await flush()
+  const [, pending] = fixture.images()
+  assert.equal(pending.props.src, 'blob:photo-2')
+  assert.deepEqual(revoked, [])
+
+  fixture.unmount()
+  assert.equal(observer.targets.size, 0)
+  observer.callback([{ target, isIntersecting: true }], observer)
+  pending.props.onLoad()
+  pending.props.onError()
+  context.mock.timers.tick(100)
+  await flush()
+  assert.equal(calls, 2)
+  assert.deepEqual(revoked.sort(), ['blob:photo-1', 'blob:photo-2'])
+  assert.deepEqual(fixture.loads, ['blob:photo-1'])
+  assert.deepEqual(fixture.errors, [])
 })
 
 test('latest loader wins and stale rejection cannot unlock a current polling request', async (context) => {

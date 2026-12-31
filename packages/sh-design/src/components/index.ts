@@ -1,3 +1,5 @@
+export * from './config-provider'
+export * from './image-viewer'
 export * from './lazy-image'
 export * from './seamless-scroll'
 export * from './skeleton'

@@ -1,5 +1,7 @@
 import type { App, Plugin } from 'vue'
 import { makeInstaller } from './utils/install'
+import { ShConfigProvider } from './components/config-provider'
+import { ShImageViewer } from './components/image-viewer'
 import { ShLazyImage } from './components/lazy-image'
 import { ShSeamlessScroll } from './components/seamless-scroll'
 import { ShSkeleton, vSkeleton } from './components/skeleton'
@@ -10,7 +12,14 @@ import { version } from './version'
 // additionally import 'sh-design/dist/style.css'.
 import './styles/index.css'
 
-const components: Plugin[] = [ShLazyImage, ShSeamlessScroll, ShSkeleton, ShWaterfall]
+const components: Plugin[] = [
+  ShConfigProvider,
+  ShImageViewer,
+  ShLazyImage,
+  ShSeamlessScroll,
+  ShSkeleton,
+  ShWaterfall
+]
 
 const { install: installComponents } = /* @__PURE__ */ makeInstaller(components)
 

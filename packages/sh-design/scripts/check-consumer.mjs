@@ -2,14 +2,25 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as esm from 'sh-design'
 const require = createRequire(import.meta.url)
-const required = ['ShLazyImage', 'ShSeamlessScroll', 'ShSkeleton', 'ShWaterfall']
+const required = [
+  'ShConfigProvider',
+  'ShImageViewer',
+  'ShLazyImage',
+  'ShSeamlessScroll',
+  'ShSkeleton',
+  'ShWaterfall'
+]
 const cjs = require('sh-design')
 const pkg = require('sh-design/package.json')
 const { createSSRApp } = require('vue')
 const fs = require('node:fs')
 
 assert.equal(pkg.exports['.'].types, pkg.types, 'Declaration entry mismatch')
-assert.ok(fs.statSync(new URL('../' + pkg.types, import.meta.url)).size, pkg.types)
+for (const entry of Object.values(pkg.exports)) {
+  if (entry.types) {
+    assert.ok(fs.statSync(new URL('../' + entry.types, import.meta.url)).size, entry.types)
+  }
+}
 for (const path of ['sh-design/style.css', 'sh-design/dist/style.css']) {
   assert.ok(fs.statSync(require.resolve(path)).size, path)
 }

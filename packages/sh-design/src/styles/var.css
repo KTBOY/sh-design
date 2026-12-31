@@ -1,4 +1,5 @@
-:root {
+:root,
+[data-sh-theme='light'] {
   /* Brand */
   --sh-color-primary: #3b82f6;
   --sh-color-primary-hover: #2563eb;
@@ -27,4 +28,28 @@
 
   /* Motion */
   --sh-transition: 0.2s ease;
+}
+
+.sh-config-provider {
+  display: contents;
+}
+
+[data-sh-theme='light'] {
+  --sh-skeleton-bg: #f2f3f5;
+  --sh-skeleton-highlight: #e6e8eb;
+}
+
+[data-sh-theme='dark'] {
+  --sh-color-primary: #60a5fa;
+  --sh-color-primary-hover: #93c5fd;
+  --sh-color-primary-active: #3b82f6;
+  --sh-color-text: #f1f5f9;
+  --sh-color-text-secondary: #cbd5e1;
+  --sh-color-border: #475569;
+  --sh-color-bg: #0f172a;
+  --sh-color-bg-hover: #1e293b;
+  --sh-color-bg-active: #334155;
+  --sh-color-success: #4ade80;
+  --sh-skeleton-bg: #293548;
+  --sh-skeleton-highlight: #3c4d65;
 }

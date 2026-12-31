@@ -27,6 +27,7 @@ let contentSize = 0 // size of one content copy along the scroll axis
 let canScroll = false
 let mounted = false
 let hovered = false
+let focused = false
 let inView = true
 let waiting = false // paused between steps (singleStep mode)
 let started = false // `delay` elapsed
@@ -34,11 +35,17 @@ let loops = 0
 let waitTimer: ReturnType<typeof setTimeout> | undefined
 let delayTimer: ReturnType<typeof setTimeout> | undefined
 let ro: ResizeObserver | null = null
+let copyObserver: MutationObserver | undefined
 let stopObserving: (() => void) | undefined
 
 // Write the current progress to the DOM (GPU-composited transform).
 function apply() {
   if (!track.value) return
+  if (!canScroll) {
+    // Static content has no clone to replace a translated original.
+    track.value.style.transform = ''
+    return
+  }
   // up/left roll forward (0 → -size); down/right roll backward (-size → 0).
   const forward = props.direction === 'up' || props.direction === 'left'
   const t = forward ? -progress : progress - contentSize
@@ -54,7 +61,9 @@ function shouldRun() {
     canScroll &&
     inView &&
     props.active &&
+    !focused &&
     !waiting &&
+    Number.isFinite(props.speed) &&
     props.speed > 0 &&
     !(props.hoverPause && hovered)
   )
@@ -90,8 +99,9 @@ function clearWait() {
 function advance(delta: number) {
   progress += delta
   if (progress >= contentSize) {
-    progress -= contentSize
-    loops += 1
+    // One notification per frame, even when a short item wraps many times.
+    loops += Math.floor(progress / contentSize)
+    progress %= contentSize
     emit('loop', loops)
   }
   apply()
@@ -149,7 +159,7 @@ function measure() {
     stop()
     clearWait()
     progress = 0
-    if (track.value) track.value.style.transform = ''
+    apply()
   }
 }
 
@@ -161,6 +171,53 @@ function onEnter() {
 function onLeave() {
   hovered = false
   schedule()
+}
+
+function onFocusIn() {
+  focused = true
+  stop()
+}
+
+function onFocusOut(event: FocusEvent) {
+  if (event.relatedTarget instanceof Node && root.value?.contains(event.relatedTarget)) return
+  focused = false
+  schedule()
+}
+
+// Copies can be clicked, but tabbing through them would repeat the original controls.
+const tabStops =
+  'a[href],area[href],button,input,select,textarea,summary,iframe,object,embed,audio[controls],video[controls],[contenteditable],[tabindex]'
+
+function watchCopies() {
+  const el = track.value
+  if (!el?.querySelectorAll) return
+  const skip = (node: Element) => {
+    if (node.getAttribute('tabindex') !== '-1') node.setAttribute('tabindex', '-1')
+  }
+  const visit = (node: Node) => {
+    if (!(node instanceof Element) || !el.contains(node) || content.value?.contains(node)) return
+    if (node.matches(tabStops)) skip(node)
+    node.querySelectorAll(tabStops).forEach(skip)
+  }
+  el.querySelectorAll(':scope > [aria-hidden="true"]').forEach(visit)
+  if (typeof MutationObserver !== 'function') return
+  copyObserver = new MutationObserver((records) => {
+    for (const { target, type, addedNodes } of records) {
+      if (content.value?.contains(target) || !el.contains(target)) continue
+      if (type === 'childList') addedNodes.forEach(visit)
+      else if (target instanceof Element && target.matches(tabStops)) skip(target)
+    }
+    // Some browsers omit focusout when a focused slot child is removed.
+    if (focused && !root.value?.contains(el.ownerDocument.activeElement)) {
+      focused = false
+      schedule()
+    }
+  })
+  copyObserver.observe(el, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ['tabindex', 'href', 'contenteditable', 'controls']
+  })
 }
 
 // Manual wheel scrolling while hovered: adjusts `progress` directly and wraps
@@ -184,6 +241,7 @@ function syncWheel(enabled: boolean) {
 onMounted(() => {
   mounted = true
   started = props.delay <= 0
+  watchCopies()
   measure()
   if (props.wheel) syncWheel(true)
 
@@ -219,6 +277,7 @@ onBeforeUnmount(() => {
   clearWait()
   clearTimeout(delayTimer)
   syncWheel(false)
+  copyObserver?.disconnect()
   ro?.disconnect()
   if (!ro) window.removeEventListener('resize', measure)
   stopObserving?.()
@@ -258,6 +317,8 @@ defineExpose({ reset })
     :class="`is-${direction}`"
     @mouseenter="onEnter"
     @mouseleave="onLeave"
+    @focusin="onFocusIn"
+    @focusout="onFocusOut"
   >
     <div ref="track" class="sh-seamless-scroll__track">
       <div ref="content" class="sh-seamless-scroll__content">

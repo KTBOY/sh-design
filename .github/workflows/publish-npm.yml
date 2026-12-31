@@ -38,15 +38,16 @@ jobs:
         run: npm install --global npm@latest
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
-      - name: Build library
-        run: pnpm build
+      - name: Validate sources and test the built package
+        run: pnpm check:library
 
       # No NPM_TOKEN: npm authenticates via OIDC using the configured Trusted
       # Publisher and attaches build provenance automatically.
       - name: Publish sh-design (OIDC Trusted Publishing)
-        run: npm publish --access public
+        # Publish the exact files tested above, without a second prepublishOnly build.
+        run: npm publish --access public --ignore-scripts
         working-directory: packages/sh-design
 
       # Create the GitHub Release only after npm publish succeeded.

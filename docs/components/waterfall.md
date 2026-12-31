@@ -19,9 +19,11 @@ import { ref } from 'vue'
 const layout = ref('waterfall')
 const cols = ref(3)
 const virtualOn = ref(true)
+const selectedImage = ref(null)
 const items = ref([])
 const loading = ref(false)
 const finished = ref(false)
+const failed = ref(false)
 let page = 0
 const PAGE_SIZE = 20
 const TOTAL = 80
@@ -43,11 +45,19 @@ function fetchPage(p) {
 }
 
 async function onLoadMore() {
+  if (loading.value || finished.value) return
   loading.value = true
-  const list = await fetchPage(page++)
-  items.value.push(...list)
-  loading.value = false
-  if (items.value.length >= TOTAL) finished.value = true
+  failed.value = false
+  try {
+    const list = await fetchPage(page)
+    items.value.push(...list)
+    page++
+    finished.value = !list.length || items.value.length >= TOTAL
+  } catch {
+    failed.value = true
+  } finally {
+    loading.value = false
+  }
 }
 
 // ===== 双滚动模式演示状态 =====
@@ -65,11 +75,16 @@ const feedFinished = ref(false)
 let feedPage = 0
 
 async function onFeedLoadMore() {
+  if (feedLoading.value || feedFinished.value) return
   feedLoading.value = true
-  const list = await fetchPage(feedPage++)
-  feedItems.value.push(...list)
-  feedLoading.value = false
-  if (feedItems.value.length >= FEED_TOTAL) feedFinished.value = true
+  try {
+    const list = await fetchPage(feedPage)
+    feedItems.value.push(...list)
+    feedPage++
+    feedFinished.value = !list.length || feedItems.value.length >= FEED_TOTAL
+  } finally {
+    feedLoading.value = false
+  }
 }
 </script>
 
@@ -85,6 +100,8 @@ async function onFeedLoadMore() {
     <button class="sh-doc-btn" :class="{ on: layout === 'grid' }" @click="layout = 'grid'">网格</button>
     <button v-for="n in [2, 3, 4]" :key="n" class="sh-doc-btn" :class="{ on: cols === n }" @click="cols = n">{{ n }} 列</button>
     <span style="color: var(--vp-c-text-2); font-size: 13px; line-height: 26px;">已加载 {{ items.length }} 条</span>
+    <span role="status" style="font-size: 13px; line-height: 26px;">{{ selectedImage === null ? '按 Tab 聚焦图片' : '已选中图片 ' + (selectedImage + 1) }}</span>
+    <button v-if="failed" class="sh-doc-btn" @click="onLoadMore">加载失败，重试本页</button>
   </div>
   <div style="height: 480px; border: 1px solid var(--vp-c-divider); border-radius: 8px; overflow: hidden;">
     <ShWaterfall
@@ -95,6 +112,7 @@ async function onFeedLoadMore() {
       :loading="loading"
       :finished="finished"
       @load-more="onLoadMore"
+      @item-click="({ index }) => selectedImage = index"
     />
   </div>
 </div>
@@ -104,22 +122,37 @@ async function onFeedLoadMore() {
 .sh-doc-btn.on { border-color: var(--vp-c-brand-1); color: var(--vp-c-brand-1); }
 </style>
 
+接入接口时，请按实际地址替换下方的 `/api/cards`。示例从第 0 页开始，以空数组为结束标志。只有请求成功后才推进页码，失败时可在列表底部重试同一页。
+
 ```vue
 <script setup lang="ts">
 import { ref } from 'vue'
 import { ShWaterfall } from 'sh-design'
 
-const items = ref<any[]>([])
+type Card = { id: number; src: string; width: number; height: number }
+const waterfallRef = ref<InstanceType<typeof ShWaterfall> | null>(null)
+const items = ref<Card[]>([])
 const loading = ref(false)
 const finished = ref(false)
+const failed = ref(false)
 let page = 0
 
 async function onLoadMore() {
+  if (loading.value || finished.value) return
   loading.value = true
-  const list = await api.fetchList(page++) // [{ id, src, width, height }]
-  items.value.push(...list)
-  loading.value = false
-  if (list.length === 0) finished.value = true
+  failed.value = false
+  try {
+    const response = await fetch(`/api/cards?page=${page}`)
+    if (!response.ok) throw new Error(response.statusText)
+    const list: Card[] = await response.json()
+    items.value.push(...list)
+    page++
+    finished.value = list.length === 0
+  } catch {
+    failed.value = true
+  } finally {
+    loading.value = false
+  }
 }
 </script>
 
@@ -127,6 +160,7 @@ async function onLoadMore() {
   <!-- 默认 scroller="self"：由父容器给定高度，组件内部滚动 -->
   <div style="height: 600px">
     <ShWaterfall
+      ref="waterfallRef"
       :items="items"
       :cols="3"
       :gap="12"
@@ -135,6 +169,7 @@ async function onLoadMore() {
       @load-more="onLoadMore"
     />
   </div>
+  <button v-if="failed" type="button" @click="waterfallRef?.check()">加载失败，重试本页</button>
 </template>
 ```
 
@@ -182,6 +217,32 @@ async function onLoadMore() {
       <ShLazyImage :src="item.src" lazy="observer" fit="cover" :radius="8" :height="height - 34" />
       <div class="card-title">{{ item.title }}</div>
     </div>
+  </template>
+</ShWaterfall>
+```
+
+### 键盘操作
+
+基础示例监听了 `item-click`。用 Tab 聚焦默认图片卡片，按 Enter 或空格，会和鼠标点击一样触发一次 `item-click`。可访问名称优先使用数据项的非空 `alt`，缺省时按组件语言和数据下标生成“图片 1”或“Image 1”。没有监听该事件时，图片卡片不会额外占用 Tab 顺序。
+
+提供 `#item` 后，外层卡片保留原有的点击事件，键盘交互由插槽内的原生按钮或链接负责。下例中，点击图片打开详情，点击收藏按钮或用键盘激活它时，`@click.stop` 会阻止同一次操作再打开详情。
+
+```vue
+<ShWaterfall :items="photos" scroller="window" :extra-height="36" @item-click="openDetails">
+  <template #item="{ item, index, height }">
+    <template v-if="typeof item !== 'string'">
+      <button
+        type="button"
+        style="display: block; width: 100%; padding: 0; border: 0"
+        :style="{ height: Math.max(0, height - 36) + 'px' }"
+        :aria-label="'查看详情 ' + (item.alt || index + 1)"
+      >
+        <img :src="item.src" alt="" style="width: 100%; height: 100%; object-fit: cover" />
+      </button>
+      <button type="button" :aria-label="'收藏 ' + (item.alt || index + 1)" @click.stop="favorite(item.id)">
+        收藏
+      </button>
+    </template>
   </template>
 </ShWaterfall>
 ```
@@ -235,13 +296,13 @@ async function onLoadMore() {
 
 ## 关闭虚拟列表
 
-虚拟列表默认开启（`virtual="true"`），只渲染视口内的卡片，因此**视口外的卡片不会出现在 DOM 中**。这在绝大多数场景下没问题，但以下情况需要关闭：
+虚拟列表默认开启，只渲染视口和 `buffer` 缓冲区内的卡片。以下场景可用 `:virtual="false"` 渲染已加载的全部卡片。
 
-- 数据量本身很小（几十条以内），虚拟化的收益可忽略；
-- 需要完整 DOM 节点：浏览器打印 / 截图、SEO 抓取、端到端测试快照比对；
+- 数据量很小，虚拟化的收益可忽略。
+- 需要在服务端渲染卡片标题或链接，或在客户端获得完整 DOM 快照。
 - 调试时想直接看到全部卡片。
 
-关闭后组件会一次性渲染全部卡片，但**布局算法、绝对定位与高度预留机制完全不变**，仅不再做视口裁剪；触底加载、入场动画照常工作。
+浏览器测量容器后，关闭虚拟化的列表沿用相同的布局算法、绝对定位、触底加载和入场动画。打印或截图前，建议同时关闭动画并等待图片加载完成。
 
 <div class="sh-demo" style="display:block">
   <div style="margin-bottom: 10px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
@@ -268,6 +329,20 @@ async function onLoadMore() {
 <!-- 数据量小或需要完整 DOM 时关闭虚拟列表 -->
 <ShWaterfall :virtual="false" :items="items" :cols="3" @load-more="onLoadMore" />
 ```
+
+### 服务端渲染与水合
+
+默认虚拟模式需要浏览器测量视口后才能生成卡片。要让首屏 HTML 包含文字或链接，请在服务端准备好 `items`，并在客户端水合时使用相同的数据、顺序和配置。服务端不会触发 `load-more`。
+
+```vue
+<ShWaterfall :virtual="false" :items="articles" scroller="window">
+  <template #item="{ item }">
+    <a v-if="typeof item !== 'string'" :href="item.href">{{ item.title }}</a>
+  </template>
+</ShWaterfall>
+```
+
+容器宽度未知时，卡片按数据顺序自然排列，`#item` 的 `width` 和 `height` 暂为 `0`。测量后组件会更新尺寸与位置，首屏可能发生重排。请避免依赖初始尺寸计算比例，也不要在插槽渲染时发起请求。图片仍遵循各自的懒加载策略。
 
 ## 入场动画
 
@@ -401,7 +476,7 @@ async function onLoadMore() {
 | 事件 | 说明 | 参数 |
 | --- | --- | --- |
 | `load-more` | 触底（或内容不足一屏）时触发，在此加载下一页 | — |
-| `item-click` | 点击卡片 | `{ item, index }` |
+| `item-click` | 点击卡片，或用 Enter / 空格激活默认图片卡片 | `{ item, index }` |
 | `scroll` | 滚动（rAF 节流） | `{ scrollTop }` |
 
 ### Slots
@@ -425,3 +500,5 @@ async function onLoadMore() {
 请求完成后请在 `finally` 中将 `loading` 恢复为 `false`。若没有新增数据，组件会暂停自动续载，避免在空页反复请求。确认没有下一页时设置 `finished`。需要重试时可在按钮上使用 `@click="waterfallRef?.check()"`，其中 `waterfallRef` 绑定组件的 `ref`。
 
 分页时向原响应式数组 `push` 可保留增量布局。可见项的响应式宽高变化会更新布局。批量修改屏幕外数据或非响应式对象后，请调用一次 `relayout()`。
+
+使用唯一且稳定的 `item-key`。在响应式数组中原地替换可见卡片时，即使新旧卡片宽高相同，组件也会按新 key 同步入场动画，无需手动滚动或重排。

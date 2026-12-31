@@ -165,6 +165,57 @@ function useEnvironment(context) {
 }
 
 function registerTests() {
+  for (const direction of ['down', 'right']) {
+    test(`ShSeamlessScroll keeps static ${direction} content in place on reset`, async (context) => {
+      const env = useEnvironment(context)
+      const instance = ref(null)
+      const { root } = env.mount(() => h(ShSeamlessScroll, { direction, ref: instance }))
+      const [track] = byClass(root, 'sh-seamless-scroll__track')
+      const [content] = byClass(root, 'sh-seamless-scroll__content')
+      content.offsetWidth = content.offsetHeight = 80
+      env.resizes[0].notify()
+      await nextTick()
+      assert.equal(byClass(root, 'sh-seamless-scroll__content').length, 1)
+      assert.equal(track.style.transform, '')
+      instance.value.reset()
+      assert.equal(track.style.transform, '')
+      assert.equal(env.frames.size, 0)
+    })
+  }
+
+  test('ShSeamlessScroll counts multiple loops in one frame and keeps the remainder', async (context) => {
+    const env = useEnvironment(context)
+    const instance = ref(null)
+    const loops = []
+    const speed = ref(1000)
+    const { root } = env.mount(() =>
+      h(ShSeamlessScroll, {
+        ref: instance,
+        force: true,
+        speed: speed.value,
+        onLoop: (count) => loops.push(count)
+      })
+    )
+    const [track] = byClass(root, 'sh-seamless-scroll__track')
+    const [content] = byClass(root, 'sh-seamless-scroll__content')
+    content.offsetHeight = 40
+    env.resizes[0].notify()
+    await nextTick()
+    env.runFrame(0)
+    env.runFrame(100)
+    assert.deepEqual(loops, [2])
+    assert.equal(track.style.transform, 'translate3d(0, -20px, 0)')
+    env.runFrame(200)
+    assert.deepEqual(loops, [2, 5])
+    assert.equal(track.style.transform, 'translate3d(0, 0px, 0)')
+    instance.value.reset()
+    speed.value = 400_000_000
+    await nextTick()
+    env.runFrame(300)
+    assert.deepEqual(loops, [2, 5, 1_000_000])
+    assert.equal(track.style.transform, 'translate3d(0, 0px, 0)')
+  })
+
   test('all four step directions stop offscreen and restart with one frame', async (context) => {
     context.mock.timers.enable({ apis: ['setTimeout'] })
     const env = useEnvironment(context)

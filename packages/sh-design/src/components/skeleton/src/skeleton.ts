@@ -1,4 +1,5 @@
 import type { ExtractPropTypes, PropType } from 'vue'
+import type { PublicProps } from '../../../utils/public-props'
 
 /** 骨架形状变体（单形状模式） */
 export type SkeletonVariant = 'text' | 'circle' | 'rect' | 'image'
@@ -77,3 +78,4 @@ export const skeletonProps = {
 } as const
 
 export type SkeletonProps = ExtractPropTypes<typeof skeletonProps>
+export type SkeletonPublicProps = PublicProps<typeof skeletonProps>

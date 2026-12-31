@@ -1,6 +1,6 @@
 {
   "name": "sh-design-monorepo",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "sh-design - A functional & business-oriented Vue 3 component library",
@@ -24,7 +24,8 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write \"**/*.{ts,tsx,vue,js,json,md}\"",
-    "typecheck": "pnpm --filter sh-design typecheck"
+    "typecheck": "pnpm --filter sh-design typecheck",
+    "check:library": "node scripts/check-components.mjs && pnpm lint && pnpm typecheck && pnpm build && pnpm --filter sh-design test"
   },
   "devDependencies": {
     "@eslint/js": "^9.15.0",

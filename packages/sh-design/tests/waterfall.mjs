@@ -95,6 +95,39 @@ test('Waterfall tracks ref-backed dimensions inside reactive items', async (cont
   assert.equal(geometry()[0][1], '180px')
 })
 
+for (const [layout, itemKey] of [
+  ['waterfall', 'id'],
+  ['grid', 'code']
+]) {
+  test(`Waterfall updates animated ${layout} cards when keys change in place`, async (context) => {
+    const card = (id) => ({ id, code: `item-${id}`, width: 320, height: 320 })
+    const { state, viewport, geometry } = mountWaterfall(context, {
+      layout,
+      itemKey,
+      cols: 1,
+      animate: true,
+      items: [card(1), card(2)],
+      finished: true
+    })
+    await nextTick()
+    const initialGeometry = geometry()
+    const assertVisible = () => {
+      const [first, buffered] = byClass(viewport, 'sh-waterfall__card')
+      assert.match(first.props.class, /sh-waterfall__card--in/)
+      assert.match(buffered.props.class, /sh-waterfall__card--pending/)
+      assert.deepEqual(geometry(), initialGeometry)
+    }
+    assertVisible()
+    state.items[0] = card(3)
+    await nextTick()
+    assert.equal(byClass(viewport, 'fixture-item')[0].text, '3')
+    assertVisible()
+    state.items[0][itemKey] = card(4)[itemKey]
+    await nextTick()
+    assertVisible()
+  })
+}
+
 test('Waterfall reuses the rendered range until scrolling crosses a card boundary', async (context) => {
   let renders = 0
   const { environment, geometry, instance } = mountWaterfall(
@@ -167,6 +200,61 @@ test('Waterfall suppresses empty pagination loops and permits explicit retry and
   await nextTick()
   await nextTick()
   assert.deepEqual(loads, [0, 0, 1, 1])
+})
+
+test('Waterfall ignores queued notifications from a replaced sentinel observer', async (context) => {
+  const { environment, state, loads } = mountWaterfall(context, {
+    layout: 'grid',
+    cols: 1,
+    threshold: 0,
+    items: [{ id: 1 }, { id: 2 }]
+  })
+  await nextTick()
+  const [old] = environment.intersections
+  const [target] = old.targets
+  state.threshold = 40
+  await nextTick()
+  const current = environment.intersections.at(-1)
+  assert.equal(old.targets.size, 0)
+  assert.ok(current.targets.has(target))
+
+  // A callback queued before disconnect may arrive even though old.targets is now empty.
+  old.callback([{ target, isIntersecting: true }], old)
+  assert.deepEqual(loads, [])
+  current.notify()
+  assert.deepEqual(loads, [2])
+  old.callback([{ target, isIntersecting: false }], old)
+  current.notify()
+  assert.deepEqual(loads, [2])
+})
+
+test('Waterfall distinguishes equal-length pages by the configured key for loading and entry', async (context) => {
+  const { state, viewport, loads } = mountWaterfall(context, {
+    itemKey: 'code',
+    layout: 'grid',
+    animate: { once: true },
+    items: [{ id: 1, code: 'A' }]
+  })
+  await nextTick()
+  const first = byClass(viewport, 'sh-waterfall__item')[0]
+  assert.deepEqual(loads, [1])
+
+  state.loading = true
+  await nextTick()
+  state.items = [{ id: 2, code: 'A' }]
+  state.loading = false
+  await nextTick()
+  await nextTick()
+  assert.deepEqual(loads, [1])
+  assert.equal(byClass(viewport, 'sh-waterfall__item')[0], first)
+  assert.equal(byClass(viewport, 'fixture-item')[0].text, '2')
+
+  state.items = [{ id: 2, code: 'B' }]
+  await nextTick()
+  await nextTick()
+  assert.deepEqual(loads, [1, 1])
+  assert.notEqual(byClass(viewport, 'sh-waterfall__item')[0], first)
+  assert.match(byClass(viewport, 'sh-waterfall__card')[0].props.class, /sh-waterfall__card--in/)
 })
 
 test('Waterfall checks an expanded viewport and recovers after a zero-width resize', async (context) => {

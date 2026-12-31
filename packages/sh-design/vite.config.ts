@@ -24,6 +24,8 @@ export default defineConfig({
     lib: {
       entry: {
         'sh-design': resolve(__dirname, 'src/index.ts'),
+        'config-provider': resolve(__dirname, 'src/components/config-provider/index.ts'),
+        'image-viewer': resolve(__dirname, 'src/components/image-viewer/index.ts'),
         'lazy-image': resolve(__dirname, 'src/components/lazy-image/index.ts'),
         'seamless-scroll': resolve(__dirname, 'src/components/seamless-scroll/index.ts'),
         skeleton: resolve(__dirname, 'src/components/skeleton/index.ts'),

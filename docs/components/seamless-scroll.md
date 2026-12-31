@@ -6,6 +6,8 @@ description: Vue3 无缝滚动组件 ShSeamlessScroll：四向循环滚动、悬
 
 循环滚动需要渲染插槽副本。含接口请求的内容建议由父组件统一取数，通过插槽传入结果，避免每个副本分别请求。可切换 `active` 暂停和恢复动画。
 
+用 Tab 键聚焦插槽中的按钮、链接或输入框时，自动滚动暂停。在区内切换焦点会保持暂停，离开整个滚动区后按 `active` 和悬停状态恢复。即使关闭 `hover-pause`，聚焦时也会暂停。副本仍可点击，Tab 键只遍历原始内容中的控件，动态添加的控件也遵循这一规则。
+
 高性能的**无缝循环滚动**容器，适用于大屏看板、公告轮播、榜单、合作伙伴 Logo 墙等场景。
 
 ::: tip 为什么流畅
@@ -25,6 +27,13 @@ const news = [
 const logos = ['Vue', 'Vite', 'TypeScript', 'VitePress', 'pnpm', 'ESLint', 'Prettier']
 const active = ref(true)
 const speed = ref(40)
+const ticker = ref(null)
+const loops = ref(0)
+
+function resetTicker() {
+  ticker.value?.reset()
+  loops.value = 0
+}
 </script>
 
 ## 基础用法
@@ -32,7 +41,7 @@ const speed = ref(40)
 组件尺寸由父容器决定；把列表放进默认插槽即可，内容超出容器时自动开始滚动，**悬停暂停**（默认开启）。
 
 <div class="sh-demo" style="display:block">
-  <div style="height: 150px; width: 320px; border: 1px solid var(--vp-c-divider); border-radius: 8px; padding: 0 12px;">
+  <div style="height: 150px; width: 320px; max-width: 100%; border: 1px solid var(--vp-c-divider); border-radius: 8px; padding: 0 12px;">
     <ShSeamlessScroll :speed="40">
       <ul style="margin: 0; padding: 0; list-style: none;">
         <li v-for="item in news" :key="item" style="padding: 9px 0; font-size: 13px; border-bottom: 1px dashed var(--vp-c-divider);">{{ item }}</li>
@@ -90,7 +99,7 @@ const news = ['公告一', '公告二', '公告三', '公告四', '公告五']
 `single-step` 设置为一行的高度，即可实现「滚一行 → 停一会」的公告栏效果，停顿时长由 `single-wait` 控制。
 
 <div class="sh-demo" style="display:block">
-  <div style="height: 38px; width: 320px; border: 1px solid var(--vp-c-divider); border-radius: 8px; padding: 0 12px;">
+  <div style="height: 38px; width: 320px; max-width: 100%; border: 1px solid var(--vp-c-divider); border-radius: 8px; padding: 0 12px;">
     <ShSeamlessScroll :speed="120" :single-step="38" :single-wait="1500">
       <div>
         <div v-for="item in news" :key="item" style="height: 38px; line-height: 38px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ item }}</div>
@@ -112,21 +121,27 @@ const news = ['公告一', '公告二', '公告三', '公告四', '公告五']
 
 ## 启停与调速
 
-`active` 可动态启停；`speed` 是 px/秒，可实时调整。
+`active` 控制启停，`speed` 以 px/秒为单位，可实时调整。暂停后点击「回到起点」，列表会回到第一条并保持暂停。内容不足一屏且未开启 `force` 时，重置会让内容保持原位。
 
 <div class="sh-demo" style="display:block">
-  <div style="display: flex; gap: 12px; align-items: center; margin-bottom: 12px;">
+  <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px;">
     <button
       style="padding: 6px 14px; border: none; border-radius: 6px; background: var(--vp-c-brand-1); color: #fff; font-size: 13px; cursor: pointer;"
       @click="active = !active"
     >{{ active ? '暂停' : '继续' }}</button>
+    <button
+      type="button"
+      style="padding: 5px 13px; border: 1px solid var(--vp-c-divider); border-radius: 6px; font-size: 13px;"
+      @click="resetTicker"
+    >回到起点</button>
+    <span>已滚动 {{ loops }} 轮</span>
     <label style="font-size: 13px; display: flex; align-items: center; gap: 6px;">
       速度 {{ speed }} px/s
       <input v-model.number="speed" type="range" min="10" max="200" />
     </label>
   </div>
-  <div style="height: 120px; width: 320px; border: 1px solid var(--vp-c-divider); border-radius: 8px; padding: 0 12px;">
-    <ShSeamlessScroll :active="active" :speed="speed" :hover-pause="false">
+  <div style="height: 120px; width: 320px; max-width: 100%; border: 1px solid var(--vp-c-divider); border-radius: 8px; padding: 0 12px;">
+    <ShSeamlessScroll ref="ticker" :active="active" :speed="speed" :hover-pause="false" @loop="loops = $event">
       <ul style="margin: 0; padding: 0; list-style: none;">
         <li v-for="item in news" :key="item" style="padding: 8px 0; font-size: 13px; border-bottom: 1px dashed var(--vp-c-divider);">{{ item }}</li>
       </ul>
@@ -135,11 +150,35 @@ const news = ['公告一', '公告二', '公告三', '公告四', '公告五']
 </div>
 
 ```vue
+<script setup lang="ts">
+import { ref } from 'vue'
+import { ShSeamlessScroll, type SeamlessScrollInstance } from 'sh-design'
+
+const ticker = ref<SeamlessScrollInstance | null>(null)
+const active = ref(true)
+const speed = ref(40)
+const loops = ref(0)
+
+function resetTicker() {
+  ticker.value?.reset()
+  loops.value = 0
+}
+</script>
+
 <template>
   <button @click="active = !active">{{ active ? '暂停' : '继续' }}</button>
+  <button @click="resetTicker">回到起点</button>
+  <span>已滚动 {{ loops }} 轮</span>
+  <input v-model.number="speed" type="range" min="10" max="200" />
   <div style="height: 120px">
-    <ShSeamlessScroll :active="active" :speed="speed" :hover-pause="false">
-      <ul>...</ul>
+    <ShSeamlessScroll
+      ref="ticker"
+      :active="active"
+      :speed="speed"
+      :hover-pause="false"
+      @loop="loops = $event"
+    >
+      <div v-for="n in 8" :key="n" style="height: 36px">公告 {{ n }}</div>
     </ShSeamlessScroll>
   </div>
 </template>
@@ -150,7 +189,7 @@ const news = ['公告一', '公告二', '公告三', '公告四', '公告五']
 开启 `wheel` 后，鼠标悬停（自动滚动已暂停）时可用**滚轮上下翻看**，滚到头会无缝循环衔接；离开后从当前位置继续自动滚。悬停期间页面不会跟着滚动。
 
 <div class="sh-demo" style="display:block">
-  <div style="height: 150px; width: 320px; border: 1px solid var(--vp-c-divider); border-radius: 8px; padding: 0 12px;">
+  <div style="height: 150px; width: 320px; max-width: 100%; border: 1px solid var(--vp-c-divider); border-radius: 8px; padding: 0 12px;">
     <ShSeamlessScroll :speed="40" wheel>
       <ul style="margin: 0; padding: 0; list-style: none;">
         <li v-for="item in news" :key="item" style="padding: 9px 0; font-size: 13px; border-bottom: 1px dashed var(--vp-c-divider);">{{ item }}</li>
@@ -200,7 +239,7 @@ const news = ['公告一', '公告二', '公告三', '公告四', '公告五']
 
 | 事件名 | 说明 | 回调参数 |
 | --- | --- | --- |
-| `loop` | 完整滚过一轮内容时触发 | `(count: number)` 累计轮数 |
+| `loop` | 自动滚动完成一轮时触发。同一帧跨过多轮时只触发一次，计入该帧完成的全部轮数 | `(count: number)` 累计轮数 |
 
 ### Slots
 
@@ -212,7 +251,7 @@ const news = ['公告一', '公告二', '公告三', '公告四', '公告五']
 
 | 方法 | 说明 |
 | --- | --- |
-| `reset()` | 回到起点并清零轮数 |
+| `reset()` | 回到起点并清零内部轮数，保持当前启停状态。不会触发 `loop`，页面显示的计数需同步清零 |
 
 ::: warning 使用注意
 - 组件自身 `width/height: 100%`，**父容器必须有确定的尺寸**；
